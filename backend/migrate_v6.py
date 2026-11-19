@@ -30,11 +30,33 @@ def run_migration():
         add_column_if_not_exists('invoices', 'dianEventsStatus', "VARCHAR(50) DEFAULT 'PENDIENTE'")
         add_column_if_not_exists('invoices', 'recurrentParentId', "VARCHAR(100) NULL")
         add_column_if_not_exists('invoices', 'recurrentMatchReason', "TEXT NULL")
+        try:
+            cur.execute("ALTER TABLE `invoices` MODIFY COLUMN `delivered` VARCHAR(20) NOT NULL DEFAULT 'NO'")
+            cur.execute("ALTER TABLE `invoices` MODIFY COLUMN `deliveryDate` VARCHAR(50) NULL")
+            cur.execute("""
+                ALTER TABLE `invoices` 
+                    MODIFY COLUMN `supplierId` VARCHAR(100) NULL,
+                    MODIFY COLUMN `supplierName` VARCHAR(255) NULL,
+                    MODIFY COLUMN `type` ENUM('QUOTATION','INVOICE') NULL DEFAULT 'INVOICE',
+                    MODIFY COLUMN `description` TEXT NULL,
+                    MODIFY COLUMN `invoiceCode` VARCHAR(100) NULL,
+                    MODIFY COLUMN `remissionDate` DATETIME NULL,
+                    MODIFY COLUMN `amount` DOUBLE NULL DEFAULT 0.0
+            """)
+        except Exception:
+            pass
 
         # 2. Tabla facture_inbox_documents
         add_column_if_not_exists('facture_inbox_documents', 'aiReadingStatus', "VARCHAR(50) DEFAULT 'PENDIENTE'")
         add_column_if_not_exists('facture_inbox_documents', 'aiShortSummary', "TEXT NULL")
         add_column_if_not_exists('facture_inbox_documents', 'dianEventsStatus', "VARCHAR(50) DEFAULT 'PENDIENTE'")
+        add_column_if_not_exists('facture_inbox_documents', 'subtotalAmount', "DECIMAL(15, 2) DEFAULT 0.00")
+        add_column_if_not_exists('facture_inbox_documents', 'ivaAmount', "DECIMAL(15, 2) DEFAULT 0.00")
+        add_column_if_not_exists('facture_inbox_documents', 'aiSummary', "TEXT NULL")
+        add_column_if_not_exists('facture_inbox_documents', 'contractNumber', "VARCHAR(100) NULL")
+        add_column_if_not_exists('facture_inbox_documents', 'referenceNumber', "VARCHAR(100) NULL")
+        add_column_if_not_exists('facture_inbox_documents', 'consensusConfirmed', "TINYINT(1) DEFAULT 0")
+        add_column_if_not_exists('facture_inbox_documents', 'verificationPasses', "INT DEFAULT 0")
 
         # 3. Tabla users
         add_column_if_not_exists('users', 'authorizedAreas', "TEXT NULL")

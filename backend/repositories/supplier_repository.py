@@ -3,6 +3,7 @@ import time
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 from backend.repositories.base_repository import BaseRepository
+from backend.utils.storage_hierarchy import ensure_invoice_target_dir
 
 class SupplierRepositoryMixin(BaseRepository):
     """Módulo de repositorio para proveedores, sincronización de conceptos recurrentes y cotizaciones CRM."""
@@ -216,6 +217,17 @@ class SupplierRepositoryMixin(BaseRepository):
                     data.get("status", "Activo"),
                     services_json
                 ))
+
+        # Crear automáticamente la estructura de carpetas: uploads/<Área>/<Proveedor>/<Año>/<Mes>
+        try:
+            sup_area = data.get("area", "General")
+            sup_name = data.get("name", "").strip()
+            if sup_area and sup_name:
+                now_y = datetime.now().year
+                for y in [now_y, now_y + 1]:
+                    ensure_invoice_target_dir(area_name=sup_area, supplier_name=sup_name, year=str(y))
+        except Exception as e:
+            print(f"Aviso creando carpetas para proveedor {data.get('name')}: {e}")
 
         # Sincronizar automáticamente con la tabla de Facturas / Cotizaciones
         parsed_services = services if isinstance(services, list) else json.loads(services)

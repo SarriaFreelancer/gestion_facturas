@@ -8,6 +8,7 @@ from typing import Optional, List, Dict, Any
 from backend.repositories.mysql_repository import MySQLRepository
 from backend.services.invoice_ai_service import InvoiceAIService
 from backend.utils.security import is_safe_path
+from backend.utils.storage_hierarchy import ensure_invoice_target_dir, find_invoice_pdf_in_uploads
 
 router = APIRouter(prefix="/internal-invoices", tags=["Facturas Internas / Proveedores"])
 repo = MySQLRepository()
@@ -112,11 +113,39 @@ async def upload_and_analyze_pdf(file: UploadFile = File(...)):
         # Analizar con IA Multimodal (solo con PDF válido)
         analysis = InvoiceAIService.analyze_invoice_pdf(dest_path)
 
+        # Si el análisis detecta el emisor/proveedor o fecha, organizar en la jerarquía: uploads/<Área>/<Proveedor>/<Año>/<Mes>
+        final_pdf_path = dest_path
+        try:
+            emisor_data = analysis.get("emisor") or {}
+            issuer_name = emisor_data.get("razonSocial") or ""
+            emission_date = analysis.get("fechaEmision") or ""
+
+            # Determinar área del proveedor si ya está registrado en la base de datos
+            sup_area = "General"
+            if issuer_name:
+                with repo.get_connection() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute("SELECT area FROM suppliers WHERE LOWER(name) = LOWER(%s) OR nit = %s LIMIT 1", (issuer_name, emisor_data.get("nit") or ""))
+                        s_row = cur.fetchone()
+                        if s_row and s_row.get("area"):
+                            sup_area = s_row["area"]
+
+            target_folder = ensure_invoice_target_dir(
+                area_name=sup_area,
+                supplier_name=issuer_name or "Proveedores_Varios",
+                date_str=emission_date
+            )
+            hierarchical_path = os.path.join(target_folder, clean_name)
+            shutil.copyfile(dest_path, hierarchical_path)
+            final_pdf_path = hierarchical_path
+        except Exception as hier_err:
+            print(f"Aviso organizando PDF en jerarquía de carpetas: {hier_err}")
+
         return {
             "success": True,
             "filename": clean_name,
             "originalName": orig_name,
-            "pdfPath": dest_path,
+            "pdfPath": final_pdf_path,
             "pdfAvailable": True,
             "analysis": analysis
         }
@@ -160,22 +189,29 @@ def get_internal_pdf(document_number: str):
     except Exception:
         pass
 
-    # 2. Si no se encontró por BD, buscar por coincidencia exacta normalizada
+    # 2. Si no se encontró por BD, buscar de forma inteligente recursiva en uploads/
     if not target_path or not os.path.exists(target_path):
-        direct_path = os.path.join(UPLOADS_DIR, clean_doc)
-        if os.path.exists(direct_path):
-            target_path = direct_path
+        found_hierarchical = find_invoice_pdf_in_uploads(clean_doc, base_dir=UPLOADS_DIR)
+        if found_hierarchical and os.path.exists(found_hierarchical):
+            target_path = found_hierarchical
         else:
-            normalized_target = f"{clean_doc.replace(' ', '_').replace('/', '_')}".lower()
-            for fname in os.listdir(UPLOADS_DIR):
-                f_norm = fname.lower()
-                if (f_norm == f"factura_{normalized_target}.pdf" or 
-                    f_norm == f"{normalized_target}.pdf" or 
-                    f_norm == f"internal_{normalized_target}.pdf" or
-                    f_norm == f"factura_{normalized_target}.zip" or
-                    f_norm == f"{normalized_target}.zip"):
-                    target_path = os.path.join(UPLOADS_DIR, fname)
-                    break
+            direct_path = os.path.join(UPLOADS_DIR, clean_doc)
+            if os.path.exists(direct_path):
+                target_path = direct_path
+            else:
+                normalized_target = f"{clean_doc.replace(' ', '_').replace('/', '_')}".lower()
+                for root, _, files in os.walk(UPLOADS_DIR):
+                    for fname in files:
+                        f_norm = fname.lower()
+                        if (f_norm == f"factura_{normalized_target}.pdf" or 
+                            f_norm == f"{normalized_target}.pdf" or 
+                            f_norm == f"internal_{normalized_target}.pdf" or
+                            f_norm == f"factura_{normalized_target}.zip" or
+                            f_norm == f"{normalized_target}.zip"):
+                            target_path = os.path.join(root, fname)
+                            break
+                    if target_path:
+                        break
 
     if not target_path or not os.path.exists(target_path) or not is_safe_path(UPLOADS_DIR, target_path):
         raise HTTPException(status_code=404, detail="Archivo PDF no encontrado para este documento.")

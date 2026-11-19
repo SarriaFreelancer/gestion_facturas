@@ -81,47 +81,61 @@ class FactureAutoDownloader:
 
         while not self.stop_event.is_set():
             try:
-                # Comprobar si hay facturas pendientes de descarga
+                # Comprobar si hay facturas pendientes de descarga por carpeta
                 with self.service.repo.get_connection() as conn:
                     with conn.cursor() as cur:
+                        cur.execute("""
+                            SELECT folderType, COUNT(*) as cnt 
+                            FROM facture_inbox_documents 
+                            WHERE pdfDownloaded = 0 
+                            GROUP BY folderType 
+                            ORDER BY cnt DESC
+                        """)
+                        pending_folders = cur.fetchall()
                         cur.execute("SELECT COUNT(*) as pending FROM facture_inbox_documents WHERE pdfDownloaded = 0")
                         row = cur.fetchone()
                         pending = int(row["pending"] if row else 0)
+
+                target_folder = "Recibidos"
+                if pending_folders:
+                    target_folder = pending_folders[0].get("folderType") or "Recibidos"
 
                 # Comprobar si hay sincronización manual de Facture en curso
                 creds = self.service.get_credentials()
                 is_syncing = int(creds.get("isSyncing") or 0)
 
                 if pending > 0 and not is_syncing and not self.is_paused:
-                    self.last_status = f"Descargando lote de facturas (Pendientes: {pending})..."
+                    self.last_status = f"Descargando lote de facturas de '{target_folder}' (Pendientes totales: {pending})..."
                     loop = asyncio.new_event_loop()
                     asyncio.set_event_loop(loop)
                     try:
-                        # Descargar un lote de hasta 15 documentos
+                        # Descargar un lote de hasta 30 documentos de la carpeta que tiene pendientes
                         res = loop.run_until_complete(
-                            self.service.batch_download_inbox_pdfs(max_docs=15, folder="Recibidos")
+                            self.service.batch_download_inbox_pdfs(max_docs=30, folder=target_folder)
                         )
                         dl = res.get("downloaded", 0)
                         self.last_downloaded = dl
                         self.total_downloaded_session += dl
                         self.last_run = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                        self.last_status = f"Lote completado: {dl} descargados. Procesando pre-lecturas con consenso..."
-                        print(f"[AutoDownloader] Lote procesado: {dl} facturas descargadas.")
+                        self.last_status = f"Lote completado: {dl} descargados de '{target_folder}'. Pendientes: {max(0, pending - dl)}."
+                        print(f"[AutoDownloader] Lote procesado: {dl} facturas descargadas de '{target_folder}'.")
                     finally:
                         loop.close()
 
-                # Pre-lectura inteligente y validación de consenso multi-lectura en segundo plano
+                # Pre-lectura inteligente y validación de consenso multi-lectura (mínimo 2 veces) en segundo plano
                 with self.service.repo.get_connection() as conn:
                     with conn.cursor() as cur:
                         cur.execute("""
                             SELECT documentNumber FROM facture_inbox_documents 
-                            WHERE pdfDownloaded = 1 AND (consensusConfirmed = 0 OR consensusConfirmed IS NULL)
+                            WHERE pdfDownloaded = 1 
+                              AND (consensusConfirmed = 0 OR consensusConfirmed IS NULL OR itemsJson IS NULL OR itemsJson = '[]')
+                            ORDER BY emissionDate DESC
                             LIMIT 5
                         """)
                         unparsed_docs = [r["documentNumber"] for r in cur.fetchall()]
 
                 if unparsed_docs and not is_syncing and not self.is_paused:
-                    self.last_status = f"Pre-leyendo y validando consenso de {len(unparsed_docs)} facturas..."
+                    self.last_status = f"Pre-leyendo y validando con IA (doble pasada) {len(unparsed_docs)} facturas..."
                     loop = asyncio.new_event_loop()
                     asyncio.set_event_loop(loop)
                     try:
@@ -130,16 +144,16 @@ class FactureAutoDownloader:
                                 break
                             try:
                                 loop.run_until_complete(
-                                    self.service.inspect_and_analyze_invoice(doc_num, force_download=False, force_reanalysis=False)
+                                    self.service.inspect_and_analyze_invoice(doc_num, force_download=False, force_reanalysis=True)
                                 )
                             except Exception as parse_err:
-                                print(f"[AutoDownloader] Error en pre-lectura de {doc_num}: {parse_err}")
+                                print(f"[AutoDownloader] Error en lectura IA 2x de {doc_num}: {parse_err}")
                     finally:
                         loop.close()
 
                 if pending > 0:
-                    # Esperar 45 segundos entre lotes de descarga para no saturar Facture.co
-                    for _ in range(45):
+                    # Esperar brevemente (10s) entre lotes para avanzar rápido en segundo plano
+                    for _ in range(10):
                         if self.stop_event.is_set():
                             break
                         time.sleep(1)

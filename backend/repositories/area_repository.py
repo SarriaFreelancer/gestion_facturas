@@ -1,6 +1,7 @@
 import time
 from typing import List, Dict, Any
 from backend.repositories.base_repository import BaseRepository
+from backend.utils.storage_hierarchy import ensure_area_supplier_hierarchy
 
 class AreaRepositoryMixin(BaseRepository):
     """Módulo de repositorio para áreas de la empresa y centros de costos."""
@@ -42,6 +43,21 @@ class AreaRepositoryMixin(BaseRepository):
                     data.get("color", "red"),
                     data.get("icon", "Building2")
                 ))
+                area_name = data.get("name", "").strip()
+
+                # Obtener los proveedores pertenecientes a esta área para generarles sus subcarpetas
+                sup_names = []
+                if area_name:
+                    cursor.execute("SELECT name FROM suppliers WHERE LOWER(area) = LOWER(%s)", (area_name,))
+                    sup_rows = cursor.fetchall()
+                    sup_names = [r["name"] for r in sup_rows if r.get("name")]
+
+                # Crear estructura de carpetas: uploads/<Área>/<Proveedor>/<Año>/<Mes>
+                try:
+                    ensure_area_supplier_hierarchy(area_name, suppliers=sup_names)
+                except Exception as e:
+                    print(f"Aviso creando jerarquía de carpetas para el área {area_name}: {e}")
+
                 return area_id
 
     def delete_area(self, area_id: str) -> bool:

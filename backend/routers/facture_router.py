@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 from backend.services.facture_service import FactureService, UPLOADS_DIR
+from backend.utils.storage_hierarchy import find_invoice_pdf_in_uploads
 
 router = APIRouter(prefix="/facture", tags=["Facture.co"])
 service = FactureService()
@@ -267,21 +268,28 @@ def get_invoice_pdf(document_number: str):
         except Exception:
             pass
 
-    # 2. Si no se encontró en BD, verificar nombres de archivo normalizados exactos
+    # 2. Si no se encontró en BD, verificar búsqueda inteligente jerárquica y recursiva
     if not os.path.exists(file_path):
-        normalized_target = f"{clean_doc.replace(' ', '_').replace('/', '_')}".lower()
-        clean_num_only = re.sub(r"^(FAC|FE|NC|ND|DE)[\-_]?", "", clean_doc, flags=re.I).strip().lower()
-        for fname in os.listdir(UPLOADS_DIR):
-            f_norm = fname.lower()
-            if (f_norm == f"factura_{normalized_target}.pdf" or 
-                f_norm == f"{normalized_target}.pdf" or
-                f_norm == f"factura_{clean_num_only}.pdf" or
-                f_norm == f"{clean_num_only}.pdf" or
-                f_norm == f"factura_fac-{clean_num_only}.pdf" or
-                f_norm == f"factura_{normalized_target}.zip" or
-                f_norm == f"{normalized_target}.zip"):
-                file_path = os.path.join(UPLOADS_DIR, fname)
-                break
+        found_in_tree = find_invoice_pdf_in_uploads(clean_doc, base_dir=UPLOADS_DIR)
+        if found_in_tree and os.path.exists(found_in_tree):
+            file_path = found_in_tree
+        else:
+            normalized_target = f"{clean_doc.replace(' ', '_').replace('/', '_')}".lower()
+            clean_num_only = re.sub(r"^(FAC|FE|NC|ND|DE)[\-_]?", "", clean_doc, flags=re.I).strip().lower()
+            for root, _, files in os.walk(UPLOADS_DIR):
+                for fname in files:
+                    f_norm = fname.lower()
+                    if (f_norm == f"factura_{normalized_target}.pdf" or 
+                        f_norm == f"{normalized_target}.pdf" or
+                        f_norm == f"factura_{clean_num_only}.pdf" or
+                        f_norm == f"{clean_num_only}.pdf" or
+                        f_norm == f"factura_fac-{clean_num_only}.pdf" or
+                        f_norm == f"factura_{normalized_target}.zip" or
+                        f_norm == f"{normalized_target}.zip"):
+                        file_path = os.path.join(root, fname)
+                        break
+                if os.path.exists(file_path):
+                    break
 
     if not os.path.exists(file_path) or not is_safe_path(UPLOADS_DIR, file_path):
         try:

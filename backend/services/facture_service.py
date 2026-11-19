@@ -9,6 +9,7 @@ from datetime import datetime
 from playwright.async_api import async_playwright
 from backend.repositories.mysql_repository import MySQLRepository
 from backend.services.invoice_ai_service import InvoiceAIService
+from backend.utils.storage_hierarchy import ensure_invoice_target_dir, find_invoice_pdf_in_uploads
 
 LOGIN_URL = "https://plataforma.facture.co/plataforma/login"
 UPLOADS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "uploads", "invoices"))
@@ -1224,82 +1225,8 @@ class FactureService:
                 "pdfUrl": f"/uploads/invoices/{expected_pdf_name}" if os.path.exists(dest_pdf_path) else None
             }
 
-        # 2. PROTECCIÓN DE TOKENS: Reconocimiento Automático de Recurrente
+        # 2. Información de Proveedor y Match Recurrente (Solo sugerencia de metadatos, NUNCA sobreescribe ítems)
         recurrent_match = self.evaluate_recurrent_match(doc_data)
-        if recurrent_match and not force_reanalysis and recurrent_match.get("itemsJson"):
-            try:
-                parent_items = json.loads(recurrent_match["itemsJson"]) if isinstance(recurrent_match["itemsJson"], str) else recurrent_match["itemsJson"]
-            except Exception:
-                parent_items = []
-            if parent_items:
-                short_sum = recurrent_match.get("aiShortSummary") or InvoiceAIService._build_short_summary(parent_items)
-                total = float(doc_data.get("detailAmount") or 0.0)
-                subtotal = round(total / 1.19, 2)
-                iva = round(total - subtotal, 2)
-
-                analysis = {
-                    "emisor": {"razonSocial": doc_data.get("issuerName") or recurrent_match.get("supplier"), "nit": doc_data.get("issuerNit")},
-                    "receptor": {"razonSocial": "ALIMENTOS ENRIKO SAS", "nit": "890330035-2"},
-                    "numeroFactura": clean_doc,
-                    "numeroReferencia": doc_data.get("referenceNumber") or "",
-                    "numeroContrato": recurrent_match.get("contractNumber") or "",
-                    "fechaEmision": doc_data.get("emissionDate"),
-                    "fechaVencimiento": doc_data.get("dueDate"),
-                    "subtotalSinIva": subtotal,
-                    "totalIva": iva,
-                    "totalConIva": total,
-                    "totalPagarNeto": total,
-                    "items": parent_items,
-                    "resumenCorto": short_sum,
-                    "conceptoPrincipalSugerido": short_sum,
-                    "resumenEjecutivo": f"Factura recurrente {clean_doc} emparejada con {recurrent_match.get('parentInvoiceNumber')} ({len(parent_items)} ítems)",
-                    "aiReadingStatus": "LECTURA REALIZADA",
-                    "aiReused": True,
-                    "tokensConsumed": 0,
-                    "recurrentMatch": recurrent_match
-                }
-
-                with self.repo.get_connection() as conn:
-                    with conn.cursor() as cur:
-                        cur.execute("""
-                            UPDATE facture_inbox_documents
-                            SET subtotalAmount = %s,
-                                ivaAmount = %s,
-                                itemsJson = %s,
-                                aiShortSummary = %s,
-                                aiReadingStatus = 'LECTURA REALIZADA',
-                                contractNumber = IF(%s != '', %s, contractNumber)
-                            WHERE documentNumber = %s OR id = %s
-                        """, (subtotal, iva, json.dumps(parent_items), short_sum, recurrent_match.get("contractNumber", ""), recurrent_match.get("contractNumber", ""), clean_doc, f"facture-{clean_doc}"))
-
-                supplier_match = self.match_supplier_and_concept(
-                    issuer_name=doc_data.get("issuerName") or recurrent_match.get("supplier"),
-                    issuer_nit=doc_data.get("issuerNit") or "",
-                    amount=total,
-                    raw_detail=short_sum
-                )
-
-                linked_invoice = None
-                with self.repo.get_connection() as conn:
-                    with conn.cursor() as cur:
-                        cur.execute("SELECT id, area, supplier, contractNumber, enFacture, approvalStatus, dianEventsStatus, aiShortSummary FROM invoices WHERE invoiceNumber = %s", (clean_doc,))
-                        linked_invoice = cur.fetchone()
-
-                return {
-                    "success": True,
-                    "documentNumber": clean_doc,
-                    "analysis": analysis,
-                    "supplierMatch": supplier_match,
-                    "linkedInvoice": linked_invoice,
-                    "recurrentMatch": recurrent_match,
-                    "dianEventsStatus": (linked_invoice.get("dianEventsStatus") if linked_invoice else None) or ("COMPLETADO" if doc_data.get("dianStatus") == "ACEPTADO" else "PENDIENTE"),
-                    "dianStatus": doc_data.get("dianStatus") or "PENDIENTE",
-                    "pdfAvailable": os.path.exists(dest_pdf_path) and os.path.getsize(dest_pdf_path) > 100,
-                    "aiSkipped": False,
-                    "aiReused": True,
-                    "aiReadingStatus": "LECTURA REALIZADA",
-                    "pdfUrl": f"/uploads/invoices/{expected_pdf_name}" if os.path.exists(dest_pdf_path) else None
-                }
 
         # 3. Marcar estado como 'LEYENDO' en BD
         with self.repo.get_connection() as conn:
@@ -1984,9 +1911,39 @@ class FactureService:
                             dest_path = os.path.join(UPLOADS_DIR, clean_fname)
                             await download.save_as(dest_path)
                             ensure_extracted_pdf(dest_path)
-                            downloaded_file_path = dest_path
+
+                            # Copiar a la jerarquía de carpetas: uploads/<Área>/<Proveedor>/<Año>/<Mes>/
+                            final_storage_path = dest_path
+                            try:
+                                with self.repo.get_connection() as conn:
+                                    with conn.cursor() as cur:
+                                        cur.execute("SELECT issuerName, emissionDate, issuerNit FROM facture_inbox_documents WHERE documentNumber = %s OR id = %s", (target_doc_number, f"facture-{target_doc_number}"))
+                                        f_doc = cur.fetchone() or {}
+                                        iss_name = f_doc.get("issuerName") or "Proveedores_Varios"
+                                        iss_emiss = f_doc.get("emissionDate") or ""
+                                        iss_nit = f_doc.get("issuerNit") or ""
+                                        
+                                        sup_area = "General"
+                                        cur.execute("SELECT area FROM suppliers WHERE LOWER(name) = LOWER(%s) OR nit = %s LIMIT 1", (iss_name, iss_nit))
+                                        s_row = cur.fetchone()
+                                        if s_row and s_row.get("area"):
+                                            sup_area = s_row["area"]
+
+                                        hier_folder = ensure_invoice_target_dir(
+                                            area_name=sup_area,
+                                            supplier_name=iss_name,
+                                            date_str=iss_emiss
+                                        )
+                                        hier_file = os.path.join(hier_folder, clean_fname)
+                                        import shutil
+                                        shutil.copyfile(dest_path, hier_file)
+                                        final_storage_path = hier_file
+                            except Exception as hier_e:
+                                print(f"Aviso guardando en jerarquía de carpetas Facture: {hier_e}")
+
+                            downloaded_file_path = final_storage_path
                             steps_log[-1]["status"] = "SUCCESS"
-                            steps_log[-1]["filePath"] = dest_path
+                            steps_log[-1]["filePath"] = final_storage_path
 
                             alt_clean = self._normalize_doc_id(target_doc_number)
                             alt_pdf_path = os.path.join(UPLOADS_DIR, f"Factura_{alt_clean}.pdf")
@@ -2003,7 +1960,7 @@ class FactureService:
                                         UPDATE facture_inbox_documents 
                                         SET pdfDownloaded = 1, pdfPath = %s, updatedAt = NOW()
                                         WHERE documentNumber = %s OR id = %s
-                                    """, (dest_path, target_doc_number, f"facture-{target_doc_number}"))
+                                    """, (final_storage_path, target_doc_number, f"facture-{target_doc_number}"))
                         except Exception as dl_err:
                             steps_log[-1]["status"] = f"ERROR: {str(dl_err)}"
                     else:
@@ -2207,33 +2164,53 @@ class FactureService:
 
                 await self._navigate_to_inbox_recibidos(page)
 
-                # Si es contado o procesados, cambiar pestaña
-                folder_lower = folder.lower()
+                # Si es contado o procesados, cambiar a la pestaña correspondiente
+                folder_lower = folder.lower().strip()
                 if "contado" in folder_lower:
                     contado_btn = page.locator('text="Contado"').first
                     if await contado_btn.count() > 0:
                         await contado_btn.click()
-                        await page.wait_for_timeout(2000)
+                        await page.wait_for_timeout(3000)
+                    if "procesados" in folder_lower:
+                        proc_t = page.locator("div[role='tab']:has-text('PROCESADOS'), .mat-mdc-tab:has-text('PROCESADOS'), button:has-text('PROCESADOS')").first
+                        if await proc_t.count() > 0:
+                            await proc_t.click()
+                            await page.wait_for_timeout(3000)
+                    else:
+                        rec_t = page.locator("div[role='tab']:has-text('RECIBIDOS'), .mat-mdc-tab:has-text('RECIBIDOS'), button:has-text('RECIBIDOS')").first
+                        if await rec_t.count() > 0:
+                            await rec_t.click()
+                            await page.wait_for_timeout(2500)
+                elif "procesados" in folder_lower:
+                    proc_t = page.locator("div[role='tab']:has-text('PROCESADOS'), .mat-mdc-tab:has-text('PROCESADOS'), button:has-text('PROCESADOS')").first
+                    if await proc_t.count() > 0:
+                        await proc_t.click()
+                        await page.wait_for_timeout(3000)
+                else:
+                    rec_t = page.locator("div[role='tab']:has-text('RECIBIDOS'), .mat-mdc-tab:has-text('RECIBIDOS'), button:has-text('RECIBIDOS')").first
+                    if await rec_t.count() > 0:
+                        await rec_t.click()
+                        await page.wait_for_timeout(2500)
 
                 current_page = 1
                 while downloaded_count < max_docs:
-                    await page.wait_for_timeout(2000)
-                    rows = page.locator("mat-table mat-row, table tbody tr")
+                    await page.wait_for_timeout(2500)
+                    rows = page.locator("tr")
                     row_count = await rows.count()
-                    if row_count == 0:
+                    if row_count <= 1:
                         break
 
                     for i in range(row_count):
                         if downloaded_count >= max_docs:
                             break
 
-                        row = page.locator("mat-table mat-row, table tbody tr").nth(i)
-                        raw_text = await row.inner_text()
-                        
-                        doc_match = re.search(r"((?:FAC|FE|NC|ND|DE)[\-_A-Za-z0-9]+)", raw_text)
-                        doc_num = doc_match.group(1).strip() if doc_match else ""
-                        
-                        if not doc_num:
+                        row = page.locator("tr").nth(i)
+                        cells = await row.locator("td").all()
+                        if len(cells) < 4:
+                            continue
+
+                        doc_num = (await cells[3].inner_text()).strip()
+                        if not doc_num or doc_num.lower() == 'flag' or doc_num.startswith('mat-'):
                             continue
 
                         clean_fname = f"Factura_{doc_num.replace(' ', '_').replace('/', '_')}.pdf"
@@ -2298,6 +2275,10 @@ class FactureService:
                                                 SET pdfPath = %s
                                                 WHERE invoiceNumber = %s AND (pdfPath IS NULL OR pdfPath = '')
                                             """, (rel_path, doc_num))
+                                            try:
+                                                conn.commit()
+                                            except Exception:
+                                                pass
 
                                     downloaded_count += 1
                                     print(f"[Batch] Factura {doc_num} descargada exitosamente ({os.path.getsize(dest_pdf_path)} bytes)")
@@ -2305,8 +2286,13 @@ class FactureService:
                             except Exception as dl_err:
                                 errors.append(f"{doc_num}: {str(dl_err)}")
                             finally:
-                                await page.go_back()
-                                await page.wait_for_timeout(2500)
+                                back_btn = page.locator('button:has-text("arrow_back"), button mat-icon:has-text("arrow_back"), button[aria-label="Volver"], button[aria-label="Atrás"], button:has-text("Volver")').first
+                                if await back_btn.count() > 0 and await back_btn.is_visible():
+                                    await back_btn.click()
+                                    await page.wait_for_timeout(2000)
+                                else:
+                                    await page.go_back()
+                                    await page.wait_for_timeout(2500)
 
                     # Intentar avanzar a la siguiente página si aún faltan
                     if downloaded_count < max_docs:
@@ -2408,6 +2394,10 @@ class FactureService:
                                 WHERE invoiceNumber = %s AND (pdfPath IS NULL OR pdfPath = '')
                             """, (rel_path, target_doc))
                             matched += 1
+                    try:
+                        conn.commit()
+                    except Exception:
+                        pass
 
             if matched > 0:
                 print(f"[sync_local_pdfs_with_db] Sincronizados {matched} PDFs locales en la base de datos.")

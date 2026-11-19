@@ -146,6 +146,45 @@ class InvoiceAIService:
         return best_reading
 
     @classmethod
+    def _parse_quantity_val(cls, val: Any) -> float:
+        """
+        Extrae con total precisión la cantidad numérica de un ítem, soportando números enteros,
+        decimales con coma o punto, y strings con unidades de medida adjuntas (ej. '12 UND', '12,00', '12.0').
+        """
+        if val is None:
+            return 1.0
+        if isinstance(val, (int, float)):
+            f_val = float(val)
+            return f_val if f_val > 0 else 1.0
+
+        val_str = str(val).strip()
+        if not val_str:
+            return 1.0
+
+        # Limpiar palabras o abreviaturas de unidad comunes
+        cleaned = re.sub(r"(?i)\b(UND|UN|KGM|KG|GLN|LT|MTR|MTS|PAQ|CJ|BOLSA|PZA|ROLLO|RESMA|HORA|HORAS|MES|MESES)\b", "", val_str).strip()
+
+        # Extraer primer bloque numérico decimal o entero
+        m = re.search(r"(\d+(?:[.,]\d+)?)", cleaned)
+        if not m:
+            return 1.0
+
+        raw_num = m.group(1)
+        if "," in raw_num and "." in raw_num:
+            if raw_num.rfind(",") > raw_num.rfind("."):
+                raw_num = raw_num.replace(".", "").replace(",", ".")
+            else:
+                raw_num = raw_num.replace(",", "")
+        elif "," in raw_num:
+            raw_num = raw_num.replace(",", ".")
+
+        try:
+            parsed = float(raw_num)
+            return parsed if parsed > 0 else 1.0
+        except Exception:
+            return 1.0
+
+    @classmethod
     def _run_single_pass(
         cls, 
         pdf_bytes: Optional[bytes], 
@@ -154,31 +193,32 @@ class InvoiceAIService:
         pass_number: int
     ) -> Dict[str, Any]:
         """Ejecuta una pasada individual de lectura (IA Multimodal o Parser Estructural Exhaustivo)."""
-        gemini_api_key = None
-        try:
-            from backend.repositories.invoice_repository import InvoiceRepository
-            db_settings = InvoiceRepository().fetch_email_settings()
-            db_key = (db_settings.get("geminiApiKey") or "").strip()
-            if db_key:
-                gemini_api_key = db_key
-                os.environ["GEMINI_API_KEY"] = db_key
-        except Exception:
-            pass
-
+        gemini_api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
         if not gemini_api_key:
-            gemini_api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+            try:
+                from backend.services.facture_service import FactureService
+                db_settings = FactureService().repo.fetch_email_settings()
+                db_key = (db_settings.get("geminiApiKey") or "").strip()
+                if db_key:
+                    gemini_api_key = db_key
+                    os.environ["GEMINI_API_KEY"] = db_key
+            except Exception as e:
+                print(f"[InvoiceAIService] Aviso obteniendo API Key de BD: {e}")
 
         # 1. Intentar con Gemini AI Multimodal si la clave está disponible
         if gemini_api_key and (pdf_bytes or text.strip()):
             try:
                 from google import genai
                 from google.genai import types
-                client = genai.Client(api_key=gemini_api_key, http_options=types.HttpOptions(timeout=5000))
+                client = genai.Client(api_key=gemini_api_key, http_options=types.HttpOptions(timeout=30000))
 
+                target_doc = basic.get("documentNumber") or ""
                 prompt = f"""
                 Eres un auditor contable experto en Facturación Electrónica DIAN de Colombia.
-                Analiza exhaustivamente TODAS las páginas de este documento PDF de Factura Electrónica (Pasada #{pass_number})
-                y extrae un objeto JSON EXACTO con la siguiente estructura:
+                Analiza minuciosamente TODAS las páginas de este documento PDF de Factura Electrónica (Pasada de Verificación #{pass_number}).
+                Documento esperado: {target_doc}
+
+                Extrae un objeto JSON EXACTO con la siguiente estructura:
 
                 {{
                     "emisor": {{
@@ -194,7 +234,7 @@ class InvoiceAIService:
                         "direccion": "Dirección fiscal",
                         "ciudad": "Ciudad"
                     }},
-                    "numeroFactura": "Número exacto de la factura",
+                    "numeroFactura": "Número exacto de la factura según el PDF",
                     "numeroReferencia": "Número de pedido/orden si existe",
                     "numeroContrato": "Número de contrato si figura en el PDF",
                     "fechaEmision": "YYYY-MM-DD",
@@ -205,21 +245,25 @@ class InvoiceAIService:
                     "items": [
                         {{
                             "numeroItem": 1,
-                            "codigo": "Código del ítem",
+                            "codigo": "Código o referencia del producto",
                             "descripcion": "Descripción LITERAL, COMPLETA Y EXACTA del producto o servicio",
-                            "unidadMedida": "UND, KG, etc.",
-                            "cantidad": 1.0,
-                            "precioUnitario": 0.0,
-                            "subtotal": 0.0,
+                            "unidadMedida": "UND, KGM, GLN, HORA, etc.",
+                            "cantidad": 12.0,
+                            "precioUnitario": 10000.0,
+                            "subtotal": 120000.0,
                             "porcentajeIva": 19.0,
-                            "valorIva": 0.0,
-                            "total": 0.0
+                            "valorIva": 22800.0,
+                            "total": 142800.0
                         }}
                     ],
                     "resumenCorto": "Resumen conciso y representativo de los productos o servicios cobrados"
                 }}
 
-                REGLA CRÍTICA: Extrae TODOS Y CADA UNO de los ítems facturados sin omitir ninguno. Si hay 5, extrae 5; si hay 20, extrae 20.
+                REGLAS OBLIGATORIAS E INVIOLABLES:
+                1. CANTIDAD TOTAL EXACTA DE CADA ÍTEM: La propiedad "cantidad" debe registrar la cantidad exacta y total facturada en esa línea (ejemplo: si en la factura dice '12', '12 UND', '12.00', la cantidad DEBE SER 12.0; si dice '50', debe ser 50.0). NUNCA coloques 1.0 si la cantidad real de la factura es diferente de 1.
+                2. EXTRACCIÓN COMPLETA: Extrae TODOS los ítems facturados en todas las páginas sin omitir ninguno.
+                3. COHERENCIA CONTABLE: Verifica que subtotal = cantidad * precioUnitario, y total = subtotal + valorIva.
+                4. AISLAMIENTO ESTRICTO: Lee únicamente los datos de este documento PDF, sin mezclar datos de otras facturas ni inventar datos.
                 """
 
                 contents = []
@@ -235,7 +279,7 @@ class InvoiceAIService:
                             model=model_name,
                             contents=contents,
                             config=types.GenerateContentConfig(
-                                temperature=0.05,
+                                temperature=0.03,
                                 response_mime_type="application/json"
                             )
                         )
@@ -430,20 +474,38 @@ class InvoiceAIService:
                 code = m_enriko.group(1)
                 um = m_enriko.group(2).upper()
                 desc = m_enriko.group(3).strip()
-                for next_i in range(i + 1, min(len(lines), i + 3)):
+                for next_i in range(i + 1, min(len(lines), i + 4)):
                     cand_l = lines[next_i]
-                    m_nums = re.findall(r"([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{2}))", cand_l)
+                    m_nums = re.findall(r"([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{2})|[0-9]+(?:\.[0-9]+)?)", cand_l)
                     if m_nums:
-                        valid_nums = [cls._parse_currency_str(n) for n in m_nums if cls._parse_currency_str(n) > 100]
+                        valid_nums = [cls._parse_currency_str(n) for n in m_nums if cls._parse_currency_str(n) > 0]
                         if valid_nums:
-                            tot = valid_nums[0]
+                            qty = 1.0
+                            price = 0.0
+                            tot = valid_nums[-1]
+                            if len(valid_nums) >= 3 and valid_nums[0] < 1000 and valid_nums[0] * valid_nums[1] >= valid_nums[2] * 0.9:
+                                qty = valid_nums[0]
+                                price = valid_nums[1]
+                                tot = valid_nums[2]
+                            elif len(valid_nums) == 2 and valid_nums[0] < valid_nums[1]:
+                                if valid_nums[1] % valid_nums[0] == 0:
+                                    qty = round(valid_nums[1] / valid_nums[0], 2)
+                                    price = valid_nums[0]
+                                    tot = valid_nums[1]
+                                else:
+                                    qty = valid_nums[0]
+                                    tot = valid_nums[1]
+                                    price = round(tot / qty, 2)
+                            else:
+                                price = tot
+
                             items.append({
                                 "numeroItem": len(items) + 1,
                                 "codigo": code,
                                 "descripcion": desc,
                                 "unidadMedida": um,
-                                "cantidad": 1.0,
-                                "precioUnitario": tot,
+                                "cantidad": qty,
+                                "precioUnitario": price or round(tot / qty, 2),
                                 "subtotal": tot,
                                 "porcentajeIva": 19.0,
                                 "valorIva": round(tot * 0.19, 2),
@@ -694,27 +756,52 @@ class InvoiceAIService:
             # Descripción exacta del producto
             it["descripcion"] = str(it.get("descripcion") or it.get("nombre") or it.get("name") or f"Ítem {idx}").strip()
             it["codigo"] = str(it.get("codigo") or it.get("code") or "").strip()
-            it["unidadMedida"] = str(it.get("unidadMedida") or it.get("unidad") or "UND").strip()
+            it["unidadMedida"] = str(it.get("unidadMedida") or it.get("unidad") or "UND").strip().upper()
 
-            # Cantidad exacta
+            # Cantidad exacta con soporte robusto a cualquier formato (número, string, comas, unidades adjuntas)
             cant_val = it.get("cantidad") or it.get("cant") or it.get("quantity") or it.get("qty")
-            try:
-                it["cantidad"] = float(cant_val) if cant_val is not None else 1.0
-            except Exception:
-                it["cantidad"] = 1.0
+            qty = cls._parse_quantity_val(cant_val)
 
             try:
-                it["precioUnitario"] = float(it.get("precioUnitario") or 0.0)
+                precio_u = float(cls._parse_currency_str(str(it.get("precioUnitario") or 0.0)))
             except Exception:
-                it["precioUnitario"] = 0.0
+                precio_u = 0.0
 
             try:
-                it["subtotal"] = float(it.get("subtotal") or round(it["cantidad"] * it["precioUnitario"], 2))
+                subtot = float(cls._parse_currency_str(str(it.get("subtotal") or 0.0)))
             except Exception:
-                it["subtotal"] = 0.0
+                subtot = 0.0
 
             try:
-                it["valorIva"] = float(it.get("valorIva") or 0.0)
+                tot = float(cls._parse_currency_str(str(it.get("total") or 0.0)))
+            except Exception:
+                tot = subtot
+
+            # REGLA DE RESCATE MATEMÁTICO DE CANTIDAD:
+            # Si la cantidad quedó en 1.0 (o por defecto) pero el subtotal/total supera al precio unitario
+            # (ejemplo: precio unitario 10,000 y subtotal 120,000 -> la cantidad real es 120,000 / 10,000 = 12.0)
+            if qty == 1.0 and precio_u > 0:
+                base_ref = subtot if subtot > 0 else tot
+                if base_ref > precio_u and abs(base_ref - precio_u) > 1.0:
+                    calc_q = base_ref / precio_u
+                    if 1.0 < calc_q < 100000.0:
+                        if abs(calc_q - round(calc_q)) < 0.02:
+                            qty = float(round(calc_q))
+                        elif abs(calc_q - round(calc_q, 2)) < 0.02:
+                            qty = float(round(calc_q, 2))
+
+            # Si tenemos cantidad > 1 y subtotal pero no precio unitario
+            if qty > 1.0 and precio_u == 0.0 and subtot > 0:
+                precio_u = round(subtot / qty, 2)
+            elif qty > 1.0 and precio_u > 0 and subtot == 0.0:
+                subtot = round(qty * precio_u, 2)
+
+            it["cantidad"] = qty
+            it["precioUnitario"] = precio_u
+            it["subtotal"] = subtot if subtot > 0 else round(qty * precio_u, 2)
+
+            try:
+                it["valorIva"] = float(cls._parse_currency_str(str(it.get("valorIva") or 0.0)))
             except Exception:
                 it["valorIva"] = 0.0
 
@@ -724,9 +811,9 @@ class InvoiceAIService:
                 it["porcentajeIva"] = 0.0
 
             try:
-                it["total"] = float(it.get("total") or round(it["subtotal"] + it["valorIva"], 2))
+                it["total"] = float(cls._parse_currency_str(str(it.get("total") or round(it["subtotal"] + it["valorIva"], 2))))
             except Exception:
-                it["total"] = it["subtotal"]
+                it["total"] = round(it["subtotal"] + it["valorIva"], 2)
 
             it["tieneIva"] = it["valorIva"] > 0 or it["porcentajeIva"] > 0
 
