@@ -171,19 +171,19 @@ export const DeliveredInvoicesModal: React.FC<DeliveredInvoicesModalProps> = ({
           <table border="1" cellpadding="6" cellspacing="0" style="border-collapse: collapse; border: 1px solid #d1d5db; width: 100%; font-family: Arial, sans-serif; font-size: 12px;">
             <thead>
               <tr style="background-color: #dc2626; color: #ffffff; text-align: left; font-weight: bold;">
-                <th style="padding: 8px; border: 1px solid #b91c1c;">Proveedor</th>
+                <th style="padding: 8px; border: 1px solid #b91c1c; white-space: nowrap;">Proveedor</th>
                 <th style="padding: 8px; border: 1px solid #b91c1c;">Servicio</th>
-                <th style="padding: 8px; border: 1px solid #b91c1c;">N° Documento</th>
-                <th style="padding: 8px; border: 1px solid #b91c1c;">Fecha Emisión</th>
-                <th style="padding: 8px; border: 1px solid #b91c1c;">Fecha Entrega</th>
-                <th style="padding: 8px; border: 1px solid #b91c1c; text-align: right;">Valor ($ COP)</th>
+                <th style="padding: 8px; border: 1px solid #b91c1c; white-space: nowrap;">N° Factura</th>
+                <th style="padding: 8px; border: 1px solid #b91c1c; white-space: nowrap;">Fecha Emisión</th>
+                <th style="padding: 8px; border: 1px solid #b91c1c; white-space: nowrap;">Fecha Entrega</th>
+                <th style="padding: 8px; border: 1px solid #b91c1c; text-align: right; white-space: nowrap;">Valor ($ COP)</th>
               </tr>
             </thead>
             <tbody>
       `;
 
       // Texto plano tabulado para Excel / Portapapeles estándar
-      let plainText = `PROVEEDOR\tSERVICIO\tN° DOCUMENTO\tFECHA EMISIÓN\tFECHA ENTREGA\tVALOR ($)\n`;
+      let plainText = `PROVEEDOR\tSERVICIO\tN° FACTURA\tFECHA EMISIÓN\tFECHA ENTREGA\tVALOR ($)\n`;
 
       targetInvoices.forEach(inv => {
         const valFormatted = `$ ${formatCurrency2Decimals(inv.value)}`;
@@ -195,10 +195,10 @@ export const DeliveredInvoicesModal: React.FC<DeliveredInvoicesModalProps> = ({
           <tr>
             <td style="padding: 6px 8px; border: 1px solid #e5e7eb; font-weight: bold;">${inv.supplier}</td>
             <td style="padding: 6px 8px; border: 1px solid #e5e7eb;">${inv.service || '—'}</td>
-            <td style="padding: 6px 8px; border: 1px solid #e5e7eb;">${docNum}</td>
-            <td style="padding: 6px 8px; border: 1px solid #e5e7eb;">${emDate}</td>
-            <td style="padding: 6px 8px; border: 1px solid #e5e7eb;">${delDate}</td>
-            <td style="padding: 6px 8px; border: 1px solid #e5e7eb; text-align: right; font-weight: bold;">${valFormatted}</td>
+            <td style="padding: 6px 8px; border: 1px solid #e5e7eb; white-space: nowrap; font-family: monospace; font-weight: bold;">${docNum}</td>
+            <td style="padding: 6px 8px; border: 1px solid #e5e7eb; white-space: nowrap; font-family: monospace;">${emDate}</td>
+            <td style="padding: 6px 8px; border: 1px solid #e5e7eb; white-space: nowrap; font-family: monospace; font-weight: bold;">${delDate}</td>
+            <td style="padding: 6px 8px; border: 1px solid #e5e7eb; text-align: right; font-weight: bold; white-space: nowrap;">${valFormatted}</td>
           </tr>
         `;
 
@@ -456,11 +456,11 @@ export const DeliveredInvoicesModal: React.FC<DeliveredInvoicesModalProps> = ({
                   </th>
                   <th className="p-3 border-l border-slate-200 dark:border-zinc-700">Proveedor</th>
                   <th className="p-3 border-l border-slate-200 dark:border-zinc-700">Servicio</th>
-                  <th className="p-3 border-l border-slate-200 dark:border-zinc-700">N° Factura</th>
-                  <th className="p-3 border-l border-slate-200 dark:border-zinc-700">Fecha Emisión</th>
-                  <th className="p-3 border-l border-slate-200 dark:border-zinc-700">Fecha Entrega</th>
-                  <th className="p-3 border-l border-slate-200 dark:border-zinc-700 text-right">Valor ($ COP)</th>
-                  <th className="p-3 border-l border-slate-200 dark:border-zinc-700 text-center">Estado Envío</th>
+                  <th className="p-3 border-l border-slate-200 dark:border-zinc-700 whitespace-nowrap">N° Factura</th>
+                  <th className="p-3 border-l border-slate-200 dark:border-zinc-700 whitespace-nowrap">Fecha Emisión</th>
+                  <th className="p-3 border-l border-slate-200 dark:border-zinc-700 whitespace-nowrap">Fecha Entrega</th>
+                  <th className="p-3 border-l border-slate-200 dark:border-zinc-700 text-right whitespace-nowrap">Valor ($ COP)</th>
+                  <th className="p-3 border-l border-slate-200 dark:border-zinc-700 text-center whitespace-nowrap">Estado Envío</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
@@ -509,22 +509,22 @@ export const DeliveredInvoicesModal: React.FC<DeliveredInvoicesModalProps> = ({
                         </td>
 
                         {/* N° FACTURA */}
-                        <td className="p-3 border-l border-slate-100 dark:border-zinc-800/80 font-mono font-bold text-slate-700 dark:text-zinc-300">
+                        <td className="p-3 border-l border-slate-100 dark:border-zinc-800/80 font-mono font-bold text-slate-700 dark:text-zinc-300 whitespace-nowrap">
                           {inv.invoiceNumber || '—'}
                         </td>
 
                         {/* FECHA EMISIÓN */}
-                        <td className="p-3 border-l border-slate-100 dark:border-zinc-800/80 font-mono text-slate-600 dark:text-zinc-400">
+                        <td className="p-3 border-l border-slate-100 dark:border-zinc-800/80 font-mono text-slate-600 dark:text-zinc-400 whitespace-nowrap">
                           {inv.emissionDate ? inv.emissionDate.split('T')[0] : '—'}
                         </td>
 
                         {/* FECHA ENTREGA */}
-                        <td className="p-3 border-l border-slate-100 dark:border-zinc-800/80 font-mono font-bold text-blue-600 dark:text-blue-400">
+                        <td className="p-3 border-l border-slate-100 dark:border-zinc-800/80 font-mono font-bold text-blue-600 dark:text-blue-400 whitespace-nowrap">
                           {inv.deliveryDate ? inv.deliveryDate.split('T')[0] : '—'}
                         </td>
 
                         {/* VALOR CON 2 DECIMALES */}
-                        <td className="p-3 border-l border-slate-100 dark:border-zinc-800/80 text-right font-mono font-black text-slate-900 dark:text-white">
+                        <td className="p-3 border-l border-slate-100 dark:border-zinc-800/80 text-right font-mono font-black text-slate-900 dark:text-white whitespace-nowrap">
                           $ {formatCurrency2Decimals(inv.value)}
                         </td>
 

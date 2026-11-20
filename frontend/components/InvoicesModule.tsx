@@ -464,7 +464,7 @@ export const InvoicesModule: React.FC<InvoicesModuleProps> = ({
                       </td>
 
                       {/* 1. FECHA DE EMISIÓN: EDITABLE MANUALMENTE DIRECTO EN LA TABLA */}
-                      <td className="px-3.5 py-3">
+                      <td className="px-3.5 py-3 whitespace-nowrap">
                         <input
                           type="date"
                           value={inv.emissionDate ? inv.emissionDate.split('T')[0] : ''}
@@ -475,7 +475,7 @@ export const InvoicesModule: React.FC<InvoicesModuleProps> = ({
                       </td>
 
                       {/* 2. FECHA DE ENTREGA: AL LADO, AUTO CUANDO SE MARCA SÍ O EDITABLE */}
-                      <td className="px-3.5 py-3">
+                      <td className="px-3.5 py-3 whitespace-nowrap">
                         <div className="flex items-center gap-1">
                           <input
                             type="date"

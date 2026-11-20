@@ -109,10 +109,10 @@ class EmailNotificationService:
                 <tr style="background-color: {bg_row};">
                     <td style="padding: 10px 12px; border: 1px solid #e2e8f0; font-weight: bold; color: #0f172a;">{sup}</td>
                     <td style="padding: 10px 12px; border: 1px solid #e2e8f0; color: #475569;">{serv}</td>
-                    <td style="padding: 10px 12px; border: 1px solid #e2e8f0; font-family: monospace; font-weight: bold; color: #1e293b;">{num}</td>
-                    <td style="padding: 10px 12px; border: 1px solid #e2e8f0; font-family: monospace; color: #64748b;">{em_date}</td>
-                    <td style="padding: 10px 12px; border: 1px solid #e2e8f0; font-family: monospace; font-weight: bold; color: #2563eb;">{del_date}</td>
-                    <td style="padding: 10px 12px; border: 1px solid #e2e8f0; font-family: monospace; text-align: right; font-weight: bold; color: #0f172a;">{val_str}</td>
+                    <td style="padding: 10px 12px; border: 1px solid #e2e8f0; font-family: monospace; font-weight: bold; color: #1e293b; white-space: nowrap;">{num}</td>
+                    <td style="padding: 10px 12px; border: 1px solid #e2e8f0; font-family: monospace; color: #64748b; white-space: nowrap;">{em_date}</td>
+                    <td style="padding: 10px 12px; border: 1px solid #e2e8f0; font-family: monospace; font-weight: bold; color: #2563eb; white-space: nowrap;">{del_date}</td>
+                    <td style="padding: 10px 12px; border: 1px solid #e2e8f0; font-family: monospace; text-align: right; font-weight: bold; color: #0f172a; white-space: nowrap;">{val_str}</td>
                 </tr>
             """
 
@@ -157,12 +157,12 @@ class EmailNotificationService:
                         <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
                             <thead>
                                 <tr style="background-color: #dc2626; color: #ffffff; text-align: left; font-weight: 800;">
-                                    <th style="padding: 11px 12px; border: 1px solid #b91c1c;">Proveedor</th>
+                                    <th style="padding: 11px 12px; border: 1px solid #b91c1c; white-space: nowrap;">Proveedor</th>
                                     <th style="padding: 11px 12px; border: 1px solid #b91c1c;">Servicio</th>
-                                    <th style="padding: 11px 12px; border: 1px solid #b91c1c;">N° Documento</th>
-                                    <th style="padding: 11px 12px; border: 1px solid #b91c1c;">Emisión</th>
-                                    <th style="padding: 11px 12px; border: 1px solid #b91c1c;">Entrega</th>
-                                    <th style="padding: 11px 12px; border: 1px solid #b91c1c; text-align: right;">Valor ($ COP)</th>
+                                    <th style="padding: 11px 12px; border: 1px solid #b91c1c; white-space: nowrap;">Número de Factura</th>
+                                    <th style="padding: 11px 12px; border: 1px solid #b91c1c; white-space: nowrap;">Fecha Emisión</th>
+                                    <th style="padding: 11px 12px; border: 1px solid #b91c1c; white-space: nowrap;">Fecha Entrega</th>
+                                    <th style="padding: 11px 12px; border: 1px solid #b91c1c; text-align: right; white-space: nowrap;">Valor ($ COP)</th>
                                 </tr>
                             </thead>
                             <tbody>
