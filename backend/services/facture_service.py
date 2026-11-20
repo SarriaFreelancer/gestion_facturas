@@ -525,51 +525,56 @@ class FactureService:
                         "allConcepts": services
                     }
 
-                # Si el proveedor ya tiene conceptos de factura:
-                # Consultar facturas históricas del mes anterior o anteriores para encontrar el concepto más cercano en valor
+                # Consultar qué conceptos de este proveedor ya tienen facturas vinculadas en invoices
                 cur.execute("""
-                    SELECT service, value, emissionDate 
+                    SELECT service, invoiceNumber, value, enFacture 
                     FROM invoices 
-                    WHERE supplier = %s AND value > 0
-                    ORDER BY emissionDate DESC
-                """, (sup["name"],))
-                hist_invoices = cur.fetchall()
+                    WHERE (supplier = %s OR id LIKE %s)
+                      AND enFacture = 'SÍ'
+                      AND invoiceNumber != ''
+                """, (sup["name"], f"%{sup['id']}%"))
+                occupied_invoices = cur.fetchall()
+                occupied_services = {str(inv.get("service") or "").strip().lower() for inv in occupied_invoices}
 
-                best_concept = None
-                min_diff = float("inf")
-                concept_values = {}
-
-                for inv in hist_invoices:
-                    s_name = inv["service"]
-                    if s_name not in concept_values:
-                        concept_values[s_name] = float(inv["value"] or 0.0)
-
+                # Buscar si hay algún concepto existente que coincida en nombre y que NO esté ocupado
+                free_matching_concept = None
                 for fc in factura_concepts:
-                    fc_name = fc.get("serviceName") or ""
-                    if fc_name in concept_values:
-                        val = concept_values[fc_name]
-                        diff = abs(val - amount)
-                        if diff < min_diff:
-                            min_diff = diff
-                            best_concept = fc_name
+                    fc_name = str(fc.get("serviceName") or "").strip()
+                    if not fc_name or "SE RECIBE DOCUMENTO" in fc_name.upper():
+                        continue
+                    if fc_name.lower() == concept_title.lower() and fc_name.lower() not in occupied_services:
+                        free_matching_concept = fc_name
+                        break
 
-                if not best_concept or "SE RECIBE DOCUMENTO" in best_concept.upper():
-                    first_srv = (factura_concepts[0].get("serviceName") or "").strip() if factura_concepts else ""
-                    if first_srv and not "SE RECIBE DOCUMENTO" in first_srv.upper():
-                        best_concept = first_srv
-                    else:
-                        best_concept = concept_title
-                    min_diff = 0
+                if free_matching_concept:
+                    return {
+                        "isNewSupplier": False,
+                        "supplierId": sup["id"],
+                        "supplierName": sup["name"],
+                        "supplierNit": sup["nit"] or clean_nit,
+                        "matchedConcept": free_matching_concept,
+                        "matchedConceptType": "factura",
+                        "conceptAction": "ATTACH_TO_EXISTING_CONCEPT",
+                        "closestValueDifference": 0,
+                        "allConcepts": services
+                    }
+
+                # Si no hay concepto idéntico libre:
+                # Si se vinculan varias facturas de un mismo proveedor (mismo NIT), deben agregarse por conceptos
+                final_concept = concept_title
+                if concept_title.lower() in occupied_services:
+                    occ_count = sum(1 for s_name in occupied_services if concept_title.lower() in s_name)
+                    final_concept = f"{concept_title} #{occ_count + 1}"
 
                 return {
                     "isNewSupplier": False,
                     "supplierId": sup["id"],
                     "supplierName": sup["name"],
                     "supplierNit": sup["nit"] or clean_nit,
-                    "matchedConcept": best_concept,
+                    "matchedConcept": final_concept,
                     "matchedConceptType": "factura",
-                    "conceptAction": "ATTACH_TO_EXISTING_CONCEPT",
-                    "closestValueDifference": min_diff if min_diff != float("inf") else 0,
+                    "conceptAction": "ADD_CONCEPT_TO_SUPPLIER",
+                    "closestValueDifference": 0,
                     "allConcepts": services
                 }
 
@@ -613,10 +618,10 @@ class FactureService:
                     raw_detail=ai_short or doc["rawDetail"] or ""
                 )
 
+                sup_name = match_res["supplierName"]
                 matched_concept = (ai_short or match_res["matchedConcept"]).strip()
                 if not matched_concept or "SE RECIBE DOCUMENTO" in matched_concept.upper():
                     matched_concept = f"Servicio {sup_name}"
-                sup_name = match_res["supplierName"]
 
                 # Caso 1: Proveedor nuevo -> Crear proveedor en el módulo con concepto tipo 'factura'
                 if match_res["isNewSupplier"]:
@@ -625,7 +630,9 @@ class FactureService:
                         "id": f"srv-{int(time.time() * 1000)}",
                         "serviceName": matched_concept,
                         "type": "factura",
-                        "enabled": True
+                        "enabled": True,
+                        "contractNumber": doc.get("contractNumber") or "",
+                        "aiShortSummary": matched_concept
                     }]
                     self.repo.save_supplier({
                         "id": sup_id,
@@ -638,17 +645,45 @@ class FactureService:
                         "services": new_services
                     })
 
-                # Caso 2: Proveedor existente pero requiere agregar nuevo concepto de factura
-                elif match_res["conceptAction"] == "ADD_CONCEPT_TO_SUPPLIER":
+                # Caso 2: Proveedor existente -> Asegurar que este concepto quede agregado a suppliers.services
+                else:
                     sup_id = match_res["supplierId"]
-                    current_services = match_res["allConcepts"]
-                    current_services.append({
-                        "id": f"srv-{int(time.time() * 1000)}",
-                        "serviceName": matched_concept,
-                        "type": "factura",
-                        "enabled": True
-                    })
-                    self.repo.update_supplier_services(sup_id, current_services)
+                    cur.execute("SELECT services, monthlyCount, area FROM suppliers WHERE id = %s", (sup_id,))
+                    sup_row = cur.fetchone()
+                    try:
+                        current_services = json.loads(sup_row["services"]) if isinstance(sup_row["services"], str) else (sup_row["services"] or [])
+                    except Exception:
+                        current_services = []
+
+                    concept_exists = False
+                    for cs in current_services:
+                        if (cs.get("serviceName") or "").strip().lower() == matched_concept.strip().lower():
+                            concept_exists = True
+                            if doc.get("contractNumber") and not cs.get("contractNumber"):
+                                cs["contractNumber"] = doc.get("contractNumber")
+                            break
+
+                    if not concept_exists:
+                        current_services.append({
+                            "id": f"srv-{int(time.time() * 1000)}-{len(current_services) + 1}",
+                            "serviceName": matched_concept,
+                            "type": "factura",
+                            "enabled": True,
+                            "contractNumber": doc.get("contractNumber") or "",
+                            "aiShortSummary": matched_concept
+                        })
+
+                    existing_areas = [a.strip() for a in (sup_row.get("area") or "").split(",") if a.strip()]
+                    if target_area and target_area != "General" and not any(a.lower() == target_area.lower() for a in existing_areas):
+                        if "General" in existing_areas:
+                            existing_areas.remove("General")
+                        existing_areas.append(target_area)
+                    updated_area = ", ".join(existing_areas) if existing_areas else target_area
+
+                    cur.execute(
+                        "UPDATE suppliers SET services = %s, monthlyCount = %s, area = %s, updatedAt = NOW() WHERE id = %s",
+                        (json.dumps(current_services, ensure_ascii=False), len(current_services), updated_area, sup_id)
+                    )
 
                 # 2. Asignar o vincular a la tabla principal `invoices`
                 # Detectar si el concepto tiene 'onlyRequiresSignature' (Solo requiere firma)

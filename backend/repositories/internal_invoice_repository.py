@@ -414,18 +414,27 @@ class InternalInvoiceRepositoryMixin(BaseRepository):
                     # Agregar o actualizar el servicio habitual con el contrato
                     found = False
                     for s in srvs:
-                        if s.get("serviceName") == service_name or (contract_num and s.get("contractNumber") == contract_num):
-                            s["contractNumber"] = contract_num or s.get("contractNumber", "")
-                            s["serviceName"] = service_name
-                            s["enabled"] = True
-                            found = True
-                            break
+                        if (s.get("serviceName") or "").strip().lower() == service_name.strip().lower() or (contract_num and s.get("contractNumber") == contract_num):
+                            cur.execute("""
+                                SELECT id FROM invoices 
+                                WHERE (supplier = %s OR id LIKE %s) AND (service = %s OR service = %s)
+                                  AND invoiceNumber != '' AND invoiceNumber != %s AND enFacture = 'SÍ'
+                            """, (supplier_name, f"%{sup_id}%", s.get("serviceName"), service_name, doc_num))
+                            occupied = cur.fetchone()
+                            if not occupied:
+                                s["contractNumber"] = contract_num or s.get("contractNumber", "")
+                                s["serviceName"] = service_name
+                                s["enabled"] = True
+                                found = True
+                                break
                     if not found:
                         srvs.append({
+                            "id": f"srv-{int(time.time() * 1000)}-{len(srvs) + 1}",
                             "serviceName": service_name,
                             "type": "factura",
                             "contractNumber": contract_num,
-                            "enabled": True
+                            "enabled": True,
+                            "aiShortSummary": service_name
                         })
                     
                     # Asociar el proveedor con múltiples áreas si aún no incluye el área actual
@@ -438,8 +447,8 @@ class InternalInvoiceRepositoryMixin(BaseRepository):
                     updated_area_str = ", ".join(existing_areas) if existing_areas else area_name
 
                     cur.execute(
-                        "UPDATE suppliers SET services = %s, area = %s, updatedAt = NOW() WHERE id = %s",
-                        (json.dumps(srvs), updated_area_str, sup_id)
+                        "UPDATE suppliers SET services = %s, monthlyCount = %s, area = %s, updatedAt = NOW() WHERE id = %s",
+                        (json.dumps(srvs), len(srvs), updated_area_str, sup_id)
                     )
                 else:
                     sup_id = f"sup-{int(time.time() * 1000)}"
