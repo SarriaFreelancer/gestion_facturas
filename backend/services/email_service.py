@@ -22,15 +22,32 @@ class EmailNotificationService:
                 "Configuración SMTP incompleta. Ingrese el servidor SMTP, usuario/correo remitente y contraseña en el módulo de Configuración."
             )
 
-        # Limpiar lista de destinatarios principales
-        recipients = [e.strip() for e in recipient_emails.replace(";", ",").split(",") if e.strip()]
-        if not recipients:
-            raise ValueError("Debe especificar al menos un correo destinatario principal.")
+        # Limpiar y validar lista de destinatarios principales
+        import re
+        email_regex = re.compile(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$')
 
-        # Limpiar lista de destinatarios en copia (CC)
+        raw_recipients = [e.strip() for e in str(recipient_emails or "").replace(";", ",").split(",") if e.strip()]
+        recipients = []
+        for r in raw_recipients:
+            if not email_regex.match(r):
+                raise ValueError(
+                    f"El destinatario '{r}' no es una dirección de correo válida (debe incluir '@' y un dominio válido, ej. contabilidad@alimentosenriko.com). Verifica la configuración de correo."
+                )
+            recipients.append(r)
+
+        if not recipients:
+            raise ValueError("Debe especificar al menos un correo destinatario principal válido.")
+
+        # Limpiar y validar lista de destinatarios en copia (CC)
         cc_list = []
         if cc_emails:
-            cc_list = [e.strip() for e in cc_emails.replace(";", ",").split(",") if e.strip()]
+            raw_cc = [e.strip() for e in str(cc_emails).replace(";", ",").split(",") if e.strip()]
+            for c in raw_cc:
+                if not email_regex.match(c):
+                    raise ValueError(
+                        f"El correo en copia (CC) '{c}' no es una dirección de correo válida (falta el '@' o dominio, ej. soporte@enriko.com.co). No ingreses nombres de usuario en este campo."
+                    )
+                cc_list.append(c)
 
         msg = MIMEMultipart("alternative")
         msg["Subject"] = subject

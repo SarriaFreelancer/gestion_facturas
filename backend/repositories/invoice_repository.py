@@ -282,7 +282,7 @@ class InvoiceRepositoryMixin(BaseRepository):
                         smtpHost = VALUES(smtpHost),
                         smtpPort = VALUES(smtpPort),
                         smtpUser = VALUES(smtpUser),
-                        smtpPassword = VALUES(smtpPassword),
+                        smtpPassword = IF(VALUES(smtpPassword) IS NOT NULL AND VALUES(smtpPassword) != '', VALUES(smtpPassword), smtpPassword),
                         portalEnabled = VALUES(portalEnabled),
                         inventoryEnabled = VALUES(inventoryEnabled),
                         categoriesEnabled = VALUES(categoriesEnabled),

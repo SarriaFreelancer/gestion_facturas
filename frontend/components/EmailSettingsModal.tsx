@@ -76,6 +76,23 @@ export const EmailSettingsModal: React.FC<EmailSettingsModalProps> = ({
       notifyError('Campo requerido', 'Por favor ingresa el correo destinatario.');
       return;
     }
+    const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+    const recipients = recipientEmail.split(/[,;]/).map(s => s.trim()).filter(Boolean);
+    for (const r of recipients) {
+      if (!emailRegex.test(r)) {
+        notifyError('Correo no válido', `El destinatario "${r}" no tiene un formato válido (debe incluir @ y dominio, ej: contabilidad@alimentosenriko.com).`);
+        return;
+      }
+    }
+    if (ccEmails.trim()) {
+      const ccs = ccEmails.split(/[,;]/).map(s => s.trim()).filter(Boolean);
+      for (const c of ccs) {
+        if (!emailRegex.test(c)) {
+          notifyError('Correo en copia no válido', `El correo en copia "${c}" no es válido (ej: soporte@enriko.com.co). No ingreses nombres de usuario.`);
+          return;
+        }
+      }
+    }
     if (!smtpUser.trim()) {
       notifyError('Remitente requerido', 'Por favor ingresa el correo remitente de Outlook (ej. juan.cuero@enriko.com.co).');
       return;
@@ -175,7 +192,8 @@ export const EmailSettingsModal: React.FC<EmailSettingsModalProps> = ({
               type="text"
               value={recipientEmail}
               onChange={(e) => setRecipientEmail(e.target.value)}
-              placeholder="ejemplo@alimentosenriko.com, pagos@alimentosenriko.com"
+              placeholder="contabilidad@alimentosenriko.com"
+              autoComplete="off"
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-red-500 outline-none transition-all"
               required
             />
@@ -187,17 +205,18 @@ export const EmailSettingsModal: React.FC<EmailSettingsModalProps> = ({
           {/* CORREOS EN COPIA (CC) */}
           <div>
             <label className="block text-xs font-black text-slate-700 dark:text-zinc-300 uppercase tracking-wider mb-1.5">
-              Usuarios / Correos en Copia (CC)
+              Correos Electrónicos en Copia (CC)
             </label>
             <input
               type="text"
               value={ccEmails}
               onChange={(e) => setCcEmails(e.target.value)}
-              placeholder="gerencia@alimentosenriko.com, auditoria@alimentosenriko.com"
+              placeholder="soporte@enriko.com.co, auditoria@enriko.com.co"
+              autoComplete="off"
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-red-500 outline-none transition-all"
             />
             <p className="text-[10px] text-slate-400 mt-1">
-              Agrega correos en copia separados por comas para que también les llegue el reporte.
+              Solo direcciones de correo completas (con @ y dominio). No uses nombres de usuario.
             </p>
           </div>
 
