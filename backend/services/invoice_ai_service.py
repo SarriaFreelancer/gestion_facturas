@@ -260,10 +260,11 @@ class InvoiceAIService:
                 }}
 
                 REGLAS OBLIGATORIAS E INVIOLABLES:
-                1. CANTIDAD TOTAL EXACTA DE CADA ÍTEM: La propiedad "cantidad" debe registrar la cantidad exacta y total facturada en esa línea (ejemplo: si en la factura dice '12', '12 UND', '12.00', la cantidad DEBE SER 12.0; si dice '50', debe ser 50.0). NUNCA coloques 1.0 si la cantidad real de la factura es diferente de 1.
-                2. EXTRACCIÓN COMPLETA: Extrae TODOS los ítems facturados en todas las páginas sin omitir ninguno.
-                3. COHERENCIA CONTABLE: Verifica que subtotal = cantidad * precioUnitario, y total = subtotal + valorIva.
-                4. AISLAMIENTO ESTRICTO: Lee únicamente los datos de este documento PDF, sin mezclar datos de otras facturas ni inventar datos.
+                1. EXTRACCIÓN 100% EXHAUSTIVA DE TODOS LOS ÍTEMS: Debes recorrer TODAS las páginas y tablas de la factura. Si la factura tiene 2, 5, 10, 20 o más ítems, productos o servicios, EXTRAE CADA UNO DE ELLOS como un elemento individual dentro del array "items". ESTÁ TERMINANTEMENTE PROHIBIDO resumir, agrupar o consolidar varios productos en un solo ítem.
+                2. CANTIDAD TOTAL EXACTA DE CADA LÍNEA: La propiedad "cantidad" debe registrar la cantidad numérica exacta facturada en esa fila (ejemplo: si en la factura dice '12', '12 UND', '12.00', la cantidad DEBE SER 12.0; si dice '50', debe ser 50.0; si dice '15.8', debe ser 15.8). NUNCA coloques 1.0 si la cantidad real de la factura es diferente de 1.
+                3. DESCRIPCIÓN LITERAL Y COMPLETA: Registra la descripción completa del ítem tal como aparece en la factura.
+                4. COHERENCIA CONTABLE: Verifica que subtotal = cantidad * precioUnitario, y total = subtotal + valorIva.
+                5. AISLAMIENTO ESTRICTO: Lee únicamente los datos de este documento PDF, sin mezclar datos de otras facturas ni inventar datos.
                 """
 
                 contents = []
@@ -273,7 +274,7 @@ class InvoiceAIService:
                     contents.append(f"\n--- TEXTO DEL DOCUMENTO (TODAS LAS PÁGINAS) ---\n{text[:100000]}")
                 contents.append(prompt)
 
-                for model_name in ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-flash-latest"]:
+                for model_name in ["gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.1-flash-lite"]:
                     try:
                         response = client.models.generate_content(
                             model=model_name,
@@ -290,9 +291,12 @@ class InvoiceAIService:
                                 parsed_json = json.loads(json_match.group(0))
                                 norm = cls._normalize_analysis_result(parsed_json, basic)
                                 if len(norm.get("items", [])) > 0:
+                                    norm["isAi"] = True
+                                    norm["aiModel"] = model_name
                                     return norm
-                    except Exception:
-                        break  # Si el modelo principal falla o timeout, no bloquear y usar el parser de inmediato
+                    except Exception as mod_err:
+                        print(f"[InvoiceAIService] Modelo {model_name} falló o sin cuota ({mod_err}). Probando siguiente modelo...")
+                        continue
             except Exception as ai_err:
                 print(f"[SinglePass #{pass_number}] IA temporalmente no disponible ({ai_err}). Aplicando parser estructural.")
 
@@ -309,6 +313,10 @@ class InvoiceAIService:
             items = r.get("items", [])
             count = len(items)
             score = count * 100.0
+
+            # Bonificar sustancialmente lecturas realizadas con IA Gemini Multimodal
+            if r.get("isAi"):
+                score += 1500.0
 
             # Penalizar si es solo 1 ítem genérico con texto de recepción
             if count == 1:

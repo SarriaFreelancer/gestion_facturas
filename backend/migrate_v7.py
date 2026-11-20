@@ -37,7 +37,36 @@ def run_migration():
         # 2. Columnas en facture_inbox_documents
         add_column_if_not_exists('facture_inbox_documents', 'onlyRequiresSignature', "TINYINT(1) NOT NULL DEFAULT 0")
 
-        # 3. Tabla invoice_alerts para seguimiento, predicción y notificaciones por correo
+        # 3. Columnas oficiales SAP en sap_presolicitudes (29 campos oficiales)
+        sap_cols = [
+            ("docType", "VARCHAR(50) DEFAULT 'PEDIDO'"),
+            ("itemType", "VARCHAR(50) DEFAULT 'Servicios'"),
+            ("itemDescription", "VARCHAR(255) NULL"),
+            ("additionalDescription", "TEXT NULL"),
+            ("requiredQuantity", "DECIMAL(15,4) DEFAULT 1.0"),
+            ("unit", "VARCHAR(20) DEFAULT 'Und'"),
+            ("infoPrice", "DECIMAL(15,2) DEFAULT 0.0"),
+            ("taxIndicator", "VARCHAR(20) DEFAULT 'IVAD33'"),
+            ("taxPercentage", "DECIMAL(5,2) DEFAULT 19.0"),
+            ("discountPercentage", "DECIMAL(5,2) DEFAULT 0.0"),
+            ("warehouse", "VARCHAR(50) DEFAULT 'Servic01'"),
+            ("totalMl", "DECIMAL(15,2) DEFAULT 0.0"),
+            ("motive", "VARCHAR(255) NULL"),
+            ("originCountry", "VARCHAR(10) DEFAULT 'CO'"),
+            ("foreignUnitPrice", "DECIMAL(15,2) DEFAULT 0.0"),
+            ("transportRequestDate", "VARCHAR(30) NULL"),
+            ("billingManagement", "VARCHAR(10) DEFAULT 'SI'"),
+            ("donationNovelty", "VARCHAR(255) NULL"),
+            ("freeText", "TEXT NULL"),
+            ("currency", "VARCHAR(10) DEFAULT 'COP'"),
+            ("donationNovelty2", "VARCHAR(255) NULL"),
+            ("giftNovelty", "VARCHAR(255) NULL"),
+            ("status", "VARCHAR(50) DEFAULT 'Borrador'")
+        ]
+        for col_name, col_def in sap_cols:
+            add_column_if_not_exists('sap_presolicitudes', col_name, col_def)
+
+        # 4. Tabla invoice_alerts para seguimiento, predicción y notificaciones por correo
         cur.execute("""
             CREATE TABLE IF NOT EXISTS invoice_alerts (
                 id VARCHAR(64) PRIMARY KEY,
