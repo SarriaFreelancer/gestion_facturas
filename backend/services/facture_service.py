@@ -876,84 +876,156 @@ class FactureService:
     def approve_ai_reading(self, document_number: str) -> Dict[str, Any]:
         """
         Aprueba la lectura inteligente realizada por AI.
-        Pasa el estado a 'APROBADA' y sincroniza con invoices si ya está vinculada.
+        Pasa el estado a 'APROBADA' y sincroniza inmediatamente valores, totales,
+        desglose de ítems (itemsJson), resumen corto AI, contrato, y plantilla SAP
+        en invoices, facture_inbox_documents y la bandeja de aprobación del jefe.
         """
         clean_doc = document_number.strip()
         with self.repo.get_connection() as conn:
             with conn.cursor() as cur:
+                # 1. Obtener datos completos de facture_inbox_documents
                 cur.execute("""
-                    UPDATE facture_inbox_documents 
-                    SET aiReadingStatus = 'APROBADA', updatedAt = NOW()
-                    WHERE documentNumber = %s OR id = %s
-                """, (clean_doc, f"facture-{clean_doc.replace(' ', '-').replace('/', '-')}"))
-
-                cur.execute("""
-                    SELECT aiShortSummary, itemsJson, rawDetail, issuerName FROM facture_inbox_documents 
+                    SELECT * FROM facture_inbox_documents 
                     WHERE documentNumber = %s OR id = %s
                 """, (clean_doc, f"facture-{clean_doc.replace(' ', '-').replace('/', '-')}"))
                 row = cur.fetchone()
-                ai_short = (row.get("aiShortSummary") or "").strip() if row else ""
+                if not row:
+                    cur.execute("SELECT * FROM facture_inbox_documents WHERE documentNumber LIKE %s LIMIT 1", (f"%{clean_doc}%",))
+                    row = cur.fetchone()
 
+                subtotal = float(row.get("subtotalAmount") or 0.0) if row else 0.0
+                iva = float(row.get("ivaAmount") or 0.0) if row else 0.0
+                detail_val = float(row.get("detailAmount") or 0.0) if row else 0.0
+                raw_items = row.get("itemsJson") if row else None
+                contract = (row.get("contractNumber") or "").strip() if row else ""
+                only_sig = int(row.get("onlyRequiresSignature") or 0) if row else 0
+                iss_name = (row.get("issuerName") or "").strip() if row else ""
+
+                # Determinar monto total aprobado
+                new_total = detail_val
+                if new_total <= 0:
+                    if subtotal > 0:
+                        new_total = round(subtotal + iva, 2)
+                    elif raw_items:
+                        try:
+                            itms = json.loads(raw_items) if isinstance(raw_items, str) else raw_items
+                            if isinstance(itms, list) and len(itms) > 0:
+                                new_total = round(sum(float(it.get("total") or it.get("subtotal") or 0.0) for it in itms), 2)
+                        except Exception:
+                            pass
+
+                # Normalizar itemsJson en string
+                items_json_str = None
+                if raw_items:
+                    if isinstance(raw_items, str):
+                        items_json_str = raw_items
+                    else:
+                        items_json_str = json.dumps(raw_items, ensure_ascii=False)
+
+                ai_short = (row.get("aiShortSummary") or "").strip() if row else ""
                 if not ai_short or "SE RECIBE DOCUMENTO" in ai_short.upper():
-                    raw_items = row.get("itemsJson") if row else None
                     if raw_items:
                         try:
                             itms = json.loads(raw_items) if isinstance(raw_items, str) else raw_items
                             if itms and isinstance(itms, list):
-                                built = InvoiceAIService._build_short_summary(itms, f"Servicio {(row and row.get('issuerName')) or 'Facturación'}")
+                                built = InvoiceAIService._build_short_summary(itms, f"Servicio {iss_name or 'Facturación'}")
                                 if built and "SE RECIBE DOCUMENTO" not in built.upper():
                                     ai_short = built
                         except Exception:
                             pass
                 if not ai_short or "SE RECIBE DOCUMENTO" in ai_short.upper():
-                    ai_short = f"Servicio {(row and row.get('issuerName')) or 'Facturación'}"
+                    ai_short = f"Servicio {iss_name or 'Facturación'}"
 
+                # 2. Actualizar facture_inbox_documents
                 cur.execute("""
                     UPDATE facture_inbox_documents 
-                    SET aiReadingStatus = 'APROBADA', aiShortSummary = %s, updatedAt = NOW()
+                    SET aiReadingStatus = 'APROBADA', 
+                        aiShortSummary = %s,
+                        detailAmount = IF((detailAmount <= 0 OR detailAmount IS NULL) AND %s > 0, %s, detailAmount),
+                        updatedAt = NOW()
                     WHERE documentNumber = %s OR id = %s
-                """, (ai_short, clean_doc, f"facture-{clean_doc.replace(' ', '-').replace('/', '-')}"))
+                """, (ai_short, new_total, new_total, clean_doc, f"facture-{clean_doc.replace(' ', '-').replace('/', '-')}"))
 
-                if ai_short:
+                # 3. Buscar facturas vinculadas en invoices y actualizar inmediatamente
+                cur.execute("""
+                    SELECT id, invoiceNumber, approvalStatus, onlyRequiresSignature, contractNumber, value 
+                    FROM invoices 
+                    WHERE invoiceNumber = %s OR id = %s OR id = %s OR (pdfOriginalName IS NOT NULL AND INSTR(pdfOriginalName, %s) > 0)
+                """, (clean_doc, clean_doc, f"inv-{clean_doc}", clean_doc))
+                linked_invoices = cur.fetchall()
+
+                for inv in linked_invoices:
+                    inv_id = inv["id"]
+                    curr_approval = (inv.get("approvalStatus") or "").strip()
+                    target_approval = curr_approval
+                    if only_sig == 1 or inv.get("onlyRequiresSignature") == 1:
+                        if curr_approval in ("Pendiente", "PENDIENTE", "RECHAZADA", ""):
+                            target_approval = "LISTA_PARA_FIRMA"
+
                     cur.execute("""
-                        UPDATE invoices 
-                        SET aiShortSummary = %s,
-                            service = %s,
+                        UPDATE invoices
+                        SET value = IF(%s > 0, %s, value),
+                            amount = IF(%s > 0, %s, amount),
+                            itemsJson = IF(%s IS NOT NULL AND %s != '' AND %s != '[]', %s, itemsJson),
+                            aiShortSummary = %s,
+                            service = IF(service = '' OR service LIKE '%%Se recibe documento%%', %s, service),
+                            contractNumber = IF((contractNumber IS NULL OR contractNumber = '') AND %s != '', %s, contractNumber),
+                            aiReadingStatus = 'APROBADA',
+                            approvalStatus = %s,
+                            onlyRequiresSignature = IF(%s = 1, 1, onlyRequiresSignature),
                             updatedAt = NOW()
-                        WHERE invoiceNumber = %s
-                    """, (ai_short, ai_short, clean_doc))
+                        WHERE id = %s
+                    """, (
+                        new_total, new_total,
+                        new_total, new_total,
+                        items_json_str, items_json_str, items_json_str, items_json_str,
+                        ai_short,
+                        ai_short,
+                        contract, contract,
+                        target_approval,
+                        only_sig,
+                        inv_id
+                    ))
 
-                    # También actualizar en suppliers.services si el proveedor tiene este servicio
-                    iss_name = (row.get("issuerName") or "").strip() if row else ""
-                    if iss_name:
-                        cur.execute("SELECT id, services FROM suppliers WHERE LOWER(name) = LOWER(%s)", (iss_name,))
-                        sup_r = cur.fetchone()
-                        if sup_r and sup_r.get("services"):
-                            try:
-                                srv_arr = json.loads(sup_r["services"]) if isinstance(sup_r["services"], str) else sup_r["services"]
-                                changed = False
-                                for s in srv_arr:
-                                    s_name = s.get("serviceName", "")
-                                    if "SE RECIBE DOCUMENTO" in s_name.upper() or s.get("aiShortSummary"):
-                                        s["serviceName"] = ai_short
-                                        s["aiShortSummary"] = ai_short
-                                        changed = True
-                                if changed:
-                                    cur.execute("UPDATE suppliers SET services = %s WHERE id = %s", (json.dumps(srv_arr, ensure_ascii=False), sup_r["id"]))
-                            except Exception:
-                                pass
+                    # 4. Sincronizar / regenerar sap_presolicitudes para que coincida exactamente con los items aprobados
+                    try:
+                        self.repo.regenerate_sap_presolicitud(inv_id)
+                    except Exception as err_sap:
+                        pass
+
+                # 5. También actualizar en suppliers.services si el proveedor tiene este servicio
+                if iss_name:
+                    cur.execute("SELECT id, services FROM suppliers WHERE LOWER(name) = LOWER(%s)", (iss_name,))
+                    sup_r = cur.fetchone()
+                    if sup_r and sup_r.get("services"):
+                        try:
+                            srv_arr = json.loads(sup_r["services"]) if isinstance(sup_r["services"], str) else sup_r["services"]
+                            changed = False
+                            for s in srv_arr:
+                                s_name = s.get("serviceName", "")
+                                if "SE RECIBE DOCUMENTO" in s_name.upper() or s.get("aiShortSummary"):
+                                    s["serviceName"] = ai_short
+                                    s["aiShortSummary"] = ai_short
+                                    changed = True
+                            if changed:
+                                cur.execute("UPDATE suppliers SET services = %s WHERE id = %s", (json.dumps(srv_arr, ensure_ascii=False), sup_r["id"]))
+                        except Exception:
+                            pass
+                conn.commit()
 
         self.add_audit_log(
             action_type="APPROVE_AI_READING",
             status="SUCCESS",
-            message=f"Lectura AI para factura {clean_doc} aprobada por el usuario.",
+            message=f"Lectura AI para factura {clean_doc} aprobada por el usuario. Valores e ítems sincronizados en todos los módulos.",
             doc_number=clean_doc
         )
         return {
             "success": True,
             "documentNumber": clean_doc,
             "aiReadingStatus": "APROBADA",
-            "message": f"Lectura AI para la factura {clean_doc} aprobada con éxito."
+            "message": f"Lectura AI para la factura {clean_doc} aprobada con éxito. Valores e ítems sincronizados en todos los módulos.",
+            "totalApproved": new_total,
+            "aiShortSummary": ai_short
         }
 
     def auto_match_and_link_recurrent_invoices(self, target_year: str = "2026", target_month: str = "Noviembre") -> Dict[str, Any]:
@@ -1457,6 +1529,10 @@ class FactureService:
         items_json_str = json.dumps(analysis.get("items", []))
         detected_contract = analysis.get("numeroContrato") or ""
         short_summary = analysis.get("resumenCorto") or ""
+        total_con_iva = float(analysis.get("totalConIva") or 0.0)
+        if total_con_iva <= 0:
+            total_con_iva = round(float(analysis.get("subtotalSinIva") or 0.0) + float(analysis.get("totalIva") or 0.0), 2)
+
         with self.repo.get_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute("""
@@ -1467,6 +1543,7 @@ class FactureService:
                         aiSummary = %s,
                         aiShortSummary = %s,
                         aiReadingStatus = 'LECTURA REALIZADA',
+                        detailAmount = IF((detailAmount <= 0 OR detailAmount IS NULL) AND %s > 0, %s, detailAmount),
                         contractNumber = IF(%s != '', %s, contractNumber),
                         dueDate = IF(%s != '', %s, dueDate),
                         pdfDownloaded = IF(%s = 1, 1, pdfDownloaded),
@@ -1480,6 +1557,7 @@ class FactureService:
                     items_json_str,
                     analysis.get("resumenEjecutivo", ""),
                     short_summary,
+                    total_con_iva, total_con_iva,
                     detected_contract, detected_contract,
                     doc_data.get("dueDate", ""), doc_data.get("dueDate", ""),
                     1 if os.path.exists(dest_pdf_path) else 0,
@@ -1490,13 +1568,36 @@ class FactureService:
                     clean_doc, f"facture-{clean_doc.replace(' ', '-').replace('/', '-')}"
                 ))
 
-                # Si ya existe en invoices, actualizar aiShortSummary
+                # Si ya existe en invoices, actualizar inmediatamente valores, ítems, contrato y resumen
                 cur.execute("""
                     UPDATE invoices
                     SET aiShortSummary = %s,
-                        service = IF(service = '' OR service LIKE '%%Se recibe documento%%', %s, service)
-                    WHERE invoiceNumber = %s
-                """, (short_summary, short_summary, clean_doc))
+                        service = IF(service = '' OR service LIKE '%%Se recibe documento%%', %s, service),
+                        itemsJson = IF(%s IS NOT NULL AND %s != '' AND %s != '[]', %s, itemsJson),
+                        value = IF(%s > 0, %s, value),
+                        amount = IF(%s > 0, %s, amount),
+                        contractNumber = IF((contractNumber IS NULL OR contractNumber = '') AND %s != '', %s, contractNumber),
+                        aiReadingStatus = 'LECTURA REALIZADA',
+                        updatedAt = NOW()
+                    WHERE invoiceNumber = %s OR id = %s OR (pdfOriginalName IS NOT NULL AND INSTR(pdfOriginalName, %s) > 0)
+                """, (
+                    short_summary, short_summary,
+                    items_json_str, items_json_str, items_json_str, items_json_str,
+                    total_con_iva, total_con_iva,
+                    total_con_iva, total_con_iva,
+                    detected_contract, detected_contract,
+                    clean_doc, clean_doc, clean_doc
+                ))
+
+                # Si existe en invoices, regenerar presolicitud SAP para que refleje de inmediato los ítems leídos
+                cur.execute("SELECT id FROM invoices WHERE invoiceNumber = %s OR id = %s LIMIT 1", (clean_doc, clean_doc))
+                inv_match = cur.fetchone()
+                if inv_match:
+                    try:
+                        self.repo.regenerate_sap_presolicitud(inv_match["id"])
+                    except Exception:
+                        pass
+                conn.commit()
 
         linked_invoice = None
         with self.repo.get_connection() as conn:

@@ -14,15 +14,36 @@ class InvoiceRepositoryMixin(BaseRepository):
                 cursor.execute("""
                     SELECT i.*,
                            COALESCE(NULLIF(i.aiShortSummary, ''), NULLIF(f.aiShortSummary, ''), '') as coalescedAiShortSummary,
-                           f.itemsJson as factureItemsJson
+                           f.itemsJson as factureItemsJson,
+                           f.subtotalAmount as factureSubtotal,
+                           f.ivaAmount as factureIva,
+                           f.detailAmount as factureDetailAmount,
+                           f.aiReadingStatus as factureAiReadingStatus,
+                           f.contractNumber as factureContractNumber
                     FROM invoices i
                     LEFT JOIN facture_inbox_documents f ON (f.documentNumber = i.invoiceNumber)
                     ORDER BY i.createdAt DESC
                 """)
                 rows = cursor.fetchall()
                 for r in rows:
-                    if "value" in r and r["value"] is not None:
-                        r["value"] = float(r["value"])
+                    val = float(r.get("value") or 0.0)
+                    f_val = float(r.get("factureDetailAmount") or 0.0)
+                    f_sub = float(r.get("factureSubtotal") or 0.0)
+                    f_iva = float(r.get("factureIva") or 0.0)
+                    if f_val <= 0 and f_sub > 0:
+                        f_val = round(f_sub + f_iva, 2)
+                    if val <= 0 and f_val > 0:
+                        val = f_val
+                    r["value"] = val
+                    r["amount"] = val
+                    r["subtotalAmount"] = f_sub if f_sub > 0 else (round(val / 1.19, 2) if val > 0 else 0.0)
+                    r["ivaAmount"] = f_iva if f_iva > 0 else round(val - r["subtotalAmount"], 2)
+
+                    if not r.get("contractNumber") and r.get("factureContractNumber"):
+                        r["contractNumber"] = r.get("factureContractNumber")
+
+                    if r.get("factureAiReadingStatus") == "APROBADA":
+                        r["aiReadingStatus"] = "APROBADA"
                     
                     # Consolidar aiShortSummary
                     ai_short = (r.get("coalescedAiShortSummary") or r.get("aiShortSummary") or "").strip()

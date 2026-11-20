@@ -132,9 +132,24 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
       setInspectingLoading(true);
       const res = await api.approveAiReading(docNum);
       notifySuccess('Lectura Aprobada', res.message || 'La lectura de la IA ha sido aprobada.');
+      
+      // Actualizar de inmediato en el estado local de documentos
+      setDocuments(prev => prev.map(d => {
+        if (d.documentNumber === docNum) {
+          return {
+            ...d,
+            aiReadingStatus: 'APROBADA',
+            detailAmount: res.totalApproved || d.detailAmount,
+            aiShortSummary: res.aiShortSummary || d.aiShortSummary
+          };
+        }
+        return d;
+      }));
+
       await loadInvoiceInspection(docNum, false, false);
       await loadAllData();
       if (onInvoicesUpdated) onInvoicesUpdated();
+      window.dispatchEvent(new CustomEvent('invoices-updated'));
     } catch (err: any) {
       notifyError('Error al aprobar lectura', err.message);
     } finally {

@@ -165,6 +165,14 @@ export const AreaApprovalsModule: React.FC<AreaApprovalsModuleProps> = ({
 
   useEffect(() => {
     loadInvoices();
+
+    const handleGlobalUpdate = () => {
+      loadInvoices();
+    };
+    window.addEventListener('invoices-updated', handleGlobalUpdate);
+    return () => {
+      window.removeEventListener('invoices-updated', handleGlobalUpdate);
+    };
   }, [selectedArea, statusTab]);
 
   const loadInvoices = async () => {

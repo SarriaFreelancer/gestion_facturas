@@ -379,3 +379,25 @@ class SapRepositoryMixin(BaseRepository):
                     ))
                 conn.commit()
                 return True
+
+    def regenerate_sap_presolicitud(self, invoice_id_or_doc_number: str, current_user_name: str = "Usuario") -> Dict[str, Any]:
+        """
+        Elimina las filas existentes de sap_presolicitudes para una factura y las regenera
+        completamente a partir de los datos aprobados de itemsJson y montos de la factura.
+        """
+        clean_key = str(invoice_id_or_doc_number).strip()
+        with self.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT id, invoiceNumber FROM invoices 
+                    WHERE id = %s OR invoiceNumber = %s OR id = %s
+                """, (clean_key, clean_key, f"inv-{clean_key}"))
+                inv = cur.fetchone()
+                inv_id = inv["id"] if inv else clean_key
+                doc_num = inv["invoiceNumber"] if inv else clean_key
+
+                cur.execute("DELETE FROM sap_presolicitudes WHERE invoiceId = %s OR docNumber = %s", (inv_id, doc_num))
+                conn.commit()
+        
+        return self.get_or_create_sap_presolicitud(inv_id, current_user_name=current_user_name)
+
