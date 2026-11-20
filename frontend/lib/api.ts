@@ -1,6 +1,18 @@
 import { Invoice, Supplier, DashboardMetrics } from '../app/types';
 
-export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
+export const getApiBaseUrl = (): string => {
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    return process.env.NEXT_PUBLIC_API_URL;
+  }
+  if (typeof window !== 'undefined' && window.location && window.location.hostname) {
+    return `${window.location.protocol}//${window.location.hostname}:8000/api`;
+  }
+  return 'http://localhost:8000/api';
+};
+
+export const API_BASE_URL = typeof window !== 'undefined' && window.location && window.location.hostname
+  ? `${window.location.protocol}//${window.location.hostname}:8000/api`
+  : (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api');
 
 export function parseApiError(err: any, fallback: string): string {
   if (!err) return fallback;
