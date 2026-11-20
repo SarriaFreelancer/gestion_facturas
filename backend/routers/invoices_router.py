@@ -1085,6 +1085,24 @@ def export_sap_excel_endpoint(invoice_id: str, userName: Optional[str] = "Usuari
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+# --- ALERTAS Y PREDICCIÓN DE LLEGADA DE FACTURAS ---
+from backend.services.invoice_alert_service import alert_service
+
+@router.get("/invoices/alerts")
+def get_invoice_alerts(limit: int = 50):
+    try:
+        return alert_service.get_active_alerts(limit=limit)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/invoices/alerts/check")
+def check_and_dispatch_invoice_alerts(year: Optional[int] = None, month: Optional[int] = None):
+    try:
+        return alert_service.check_and_dispatch_alerts(target_year=year, target_month=month)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 
 
 

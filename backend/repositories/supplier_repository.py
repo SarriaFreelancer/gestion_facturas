@@ -124,10 +124,24 @@ class SupplierRepositoryMixin(BaseRepository):
                     
                     srv_name = srv.get("serviceName") or f"Servicio #{idx + 1}"
                     srv_type = (srv.get("type") or "factura").lower()
+                    only_sig = 1 if srv.get("onlyRequiresSignature") else 0
+                    exp_day = None
+                    try:
+                        if srv.get("expectedDayOfMonth"):
+                            exp_day = max(1, min(31, int(srv["expectedDayOfMonth"])))
+                    except Exception:
+                        exp_day = None
+
+                    est_date = f"{target_year}-{target_m_num:02d}-{exp_day:02d}" if exp_day else None
                     auto_id = f"rec-{clean_sup_id}-{idx}-{target_year}-{target_month}"
 
                     if auto_id in existing_ids:
-                        cursor.execute("UPDATE invoices SET supplier = %s, service = %s WHERE id = %s", (supplier_name, srv_name, auto_id))
+                        cursor.execute("""
+                            UPDATE invoices 
+                            SET supplier = %s, service = %s, onlyRequiresSignature = %s,
+                                expectedDayOfMonth = %s, estimatedArrivalDate = %s
+                            WHERE id = %s
+                        """, (supplier_name, srv_name, only_sig, exp_day, est_date, auto_id))
                         continue
 
                     inv_num_placeholder = "COT-" if srv_type == "cotizacion" else ""
@@ -135,8 +149,9 @@ class SupplierRepositoryMixin(BaseRepository):
                     sql = """
                         INSERT INTO invoices (
                             id, supplier, service, invoiceNumber, emissionDate, deliveryDate,
-                            value, signed, orderStd, oc, enFacture, delivered
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            value, signed, orderStd, oc, enFacture, delivered, onlyRequiresSignature,
+                            expectedDayOfMonth, estimatedArrivalDate
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         ON DUPLICATE KEY UPDATE id = id;
                     """
                     cursor.execute(sql, (
@@ -148,10 +163,13 @@ class SupplierRepositoryMixin(BaseRepository):
                         "",
                         0.0,
                         "NO",
-                        "NO",
+                        "NO_APLICA" if only_sig else "NO",
                         "",
                         "AÚN NO",
-                        "NO"
+                        "NO",
+                        only_sig,
+                        exp_day,
+                        est_date
                     ))
                     created += 1
         return created
@@ -237,17 +255,94 @@ class SupplierRepositoryMixin(BaseRepository):
 
     def update_supplier_services(self, supplier_id: str, services: List[Dict[str, Any]]) -> bool:
         services_json = json.dumps(services)
+        clean_sup_id = str(supplier_id).replace(" ", "-")
         sup_name = ""
+        old_services = []
+
         with self.get_connection() as conn:
             with conn.cursor() as cursor:
+                # 1. Obtener servicios previos para detectar eliminaciones
+                cursor.execute("SELECT name, services FROM suppliers WHERE id = %s", (supplier_id,))
+                row = cursor.fetchone()
+                if row:
+                    sup_name = row["name"]
+                    raw_s = row.get("services")
+                    if isinstance(raw_s, str) and raw_s.strip():
+                        try:
+                            old_services = json.loads(raw_s)
+                        except Exception:
+                            old_services = []
+                    elif isinstance(raw_s, list):
+                        old_services = raw_s
+
+                # 2. Identificar conceptos eliminados
+                new_names = {
+                    (s.get("serviceName") or "").strip().lower() 
+                    for s in services 
+                    if s.get("serviceName") and s.get("enabled") != False
+                }
+                
+                # Conceptos viejos que ya no están o quedaron deshabilitados
+                deleted_names = []
+                for s in old_services:
+                    s_name = (s.get("serviceName") or "").strip()
+                    if s_name and s_name.lower() not in new_names:
+                        deleted_names.append(s_name)
+
+                # 3. Desvincular en Facture y eliminar de invoices las facturas de conceptos eliminados
+                if deleted_names or len(services) < len(old_services):
+                    # Facturas por nombre de servicio eliminado
+                    candidates = []
+                    if deleted_names:
+                        format_strings = ','.join(['%s'] * len(deleted_names))
+                        cursor.execute(f"""
+                            SELECT id, invoiceNumber FROM invoices 
+                            WHERE (LOWER(supplier) = LOWER(%s) OR id LIKE %s)
+                              AND LOWER(service) IN ({format_strings})
+                        """, (sup_name, f"%{clean_sup_id}%", *[n.lower() for n in deleted_names]))
+                        candidates.extend(cursor.fetchall())
+
+                    # Facturas por índice mayor o igual a la nueva cantidad de servicios
+                    new_len = len([s for s in services if s.get("enabled") != False])
+                    cursor.execute("""
+                        SELECT id, invoiceNumber FROM invoices 
+                        WHERE id LIKE %s
+                    """, (f"rec-{clean_sup_id}-%",))
+                    for r in cursor.fetchall():
+                        parts = r["id"].split("-")
+                        # Formato: rec-{supId}-{idx}-{year}-{month}
+                        try:
+                            # Buscar el segmento numérico del índice
+                            idx_val = int(parts[2]) if len(parts) >= 3 and parts[2].isdigit() else -1
+                            if idx_val >= new_len and r not in candidates:
+                                candidates.append(r)
+                        except Exception:
+                            pass
+
+                    # Liberar y desvincular cada factura en facture_inbox_documents
+                    for cand in candidates:
+                        inv_num = (cand.get("invoiceNumber") or "").strip()
+                        inv_id = cand.get("id")
+                        if inv_num and inv_num != "COT-" and not inv_num.startswith("rec-"):
+                            cursor.execute("UPDATE facture_inbox_documents SET isSyncedToMain = 0 WHERE documentNumber = %s", (inv_num,))
+                            cursor.execute("DELETE FROM sap_presolicitudes WHERE docNumber = %s", (inv_num,))
+                            try:
+                                cursor.execute("""
+                                    UPDATE internal_uploaded_invoices 
+                                    SET importedToMain = 0, mainInvoiceId = NULL, status = 'Pendiente'
+                                    WHERE invoiceNumber = %s
+                                """, (inv_num,))
+                            except Exception:
+                                pass
+                        # Eliminar de invoices
+                        if inv_id:
+                            cursor.execute("DELETE FROM invoices WHERE id = %s", (inv_id,))
+
+                # 4. Guardar la nueva lista de servicios en suppliers
                 cursor.execute(
                     "UPDATE suppliers SET services = %s, updatedAt = NOW() WHERE id = %s",
                     (services_json, supplier_id)
                 )
-                cursor.execute("SELECT name FROM suppliers WHERE id = %s", (supplier_id,))
-                row = cursor.fetchone()
-                if row:
-                    sup_name = row["name"]
 
         if sup_name:
             self.sync_supplier_concepts_to_invoices(supplier_id, sup_name, services)

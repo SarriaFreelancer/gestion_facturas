@@ -82,12 +82,28 @@ export const SuppliersModule: React.FC<SuppliersModuleProps> = ({
     onUpdateSupplierServices(sup.id, updatedServices);
   };
 
+  const handleToggleOnlyRequiresSignature = (sup: Supplier, sIdx: number) => {
+    const updatedServices = [...(sup.services || [])];
+    const currentOnlySig = Boolean(updatedServices[sIdx].onlyRequiresSignature);
+    updatedServices[sIdx] = { ...updatedServices[sIdx], onlyRequiresSignature: !currentOnlySig };
+    onUpdateSupplierServices(sup.id, updatedServices);
+  };
+
+  const handleExpectedDayChange = (sup: Supplier, sIdx: number, dayVal: number | string) => {
+    const updatedServices = [...(sup.services || [])];
+    const num = parseInt(String(dayVal), 10);
+    updatedServices[sIdx] = { ...updatedServices[sIdx], expectedDayOfMonth: isNaN(num) ? undefined : Math.max(1, Math.min(31, num)) };
+    onUpdateSupplierServices(sup.id, updatedServices);
+  };
+
   const handleAddConcept = (sup: Supplier) => {
     const updatedServices = [...(sup.services || [])];
     updatedServices.push({
       serviceName: `Servicio #${updatedServices.length + 1}`,
       type: 'factura',
-      enabled: true
+      enabled: true,
+      onlyRequiresSignature: false,
+      expectedDayOfMonth: 5
     });
     onUpdateSupplierServices(sup.id, updatedServices);
   };
@@ -501,6 +517,37 @@ export const SuppliersModule: React.FC<SuppliersModuleProps> = ({
                                             <span className="w-4 h-4 rounded-full bg-white shadow-xs"></span>
                                             <span className={`text-[8.5px] font-black ml-1 ${isEnabled ? 'hidden' : 'text-slate-500 dark:text-zinc-300'}`}>NO</span>
                                           </button>
+                                        </div>
+
+                                        {/* Fila de Controles Especiales: Solo Requiere Firma y Día Estimado */}
+                                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-dashed border-slate-100 dark:border-zinc-800/80">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleToggleOnlyRequiresSignature(sup, sIdx)}
+                                            className={`px-2 py-0.5 rounded-lg text-[9.5px] font-black border transition-all cursor-pointer flex items-center gap-1 ${
+                                              srv.onlyRequiresSignature
+                                                ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border-purple-300 dark:border-purple-700 shadow-2xs'
+                                                : 'bg-slate-50 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border-slate-200 dark:border-zinc-700 hover:border-purple-300'
+                                            }`}
+                                            title="Si está activo, no requiere Solicitud de Compra ni pedido SAP. Pasa directo de la IA a la Firma de Aprobación de los Jefes."
+                                          >
+                                            <span>✍️</span>
+                                            <span>{srv.onlyRequiresSignature ? 'Solo Requiere Firma' : 'Trámite Estándar'}</span>
+                                          </button>
+
+                                          <div className="flex items-center gap-1 text-[9.5px] text-slate-500 dark:text-zinc-400">
+                                            <span>📅 Día llegada:</span>
+                                            <input
+                                              type="number"
+                                              min={1}
+                                              max={31}
+                                              value={srv.expectedDayOfMonth || ''}
+                                              placeholder="ej. 5"
+                                              onChange={(e) => handleExpectedDayChange(sup, sIdx, e.target.value)}
+                                              className="w-11 px-1 py-0.5 rounded border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-center font-bold text-slate-800 dark:text-zinc-200 outline-none focus:border-red-500"
+                                              title="Día aproximado de llegada en el mes (1-31). El sistema disparará alertas y correos al contacto de seguimiento del área."
+                                            />
+                                          </div>
                                         </div>
                                       </div>
                                     );

@@ -651,6 +651,25 @@ class FactureService:
                     self.repo.update_supplier_services(sup_id, current_services)
 
                 # 2. Asignar o vincular a la tabla principal `invoices`
+                # Detectar si el concepto tiene 'onlyRequiresSignature' (Solo requiere firma)
+                only_sig = 0
+                exp_day = None
+                if match_res.get("supplierId"):
+                    cur.execute("SELECT services FROM suppliers WHERE id = %s", (match_res["supplierId"],))
+                    sup_s_row = cur.fetchone()
+                    if sup_s_row and sup_s_row.get("services"):
+                        try:
+                            s_list = json.loads(sup_s_row["services"]) if isinstance(sup_s_row["services"], str) else sup_s_row["services"]
+                            for s in s_list:
+                                if (s.get("serviceName") or "").strip().lower() == matched_concept.strip().lower():
+                                    if s.get("onlyRequiresSignature"):
+                                        only_sig = 1
+                                    if s.get("expectedDayOfMonth"):
+                                        exp_day = int(s["expectedDayOfMonth"])
+                                    break
+                        except Exception:
+                            pass
+
                 # Buscar si existe un placeholder del mes actual para este proveedor y concepto que esté vacío
                 cur.execute("""
                     SELECT id FROM invoices 
@@ -663,6 +682,7 @@ class FactureService:
                 placeholder = cur.fetchone()
 
                 items_json_str = doc.get("itemsJson") or None
+                approval_st = "LISTA_PARA_FIRMA" if only_sig and (doc.get("aiReadingStatus") == "LECTURA REALIZADA") else "PENDIENTE"
 
                 if placeholder:
                     # Reutilizar y actualizar el registro placeholder
@@ -678,9 +698,18 @@ class FactureService:
                             enFacture = 'SÍ',
                             aiShortSummary = %s,
                             itemsJson = IF(%s IS NOT NULL, %s, itemsJson),
-                            dianEventsStatus = IF(%s IS NOT NULL, %s, dianEventsStatus)
+                            dianEventsStatus = IF(%s IS NOT NULL, %s, dianEventsStatus),
+                            onlyRequiresSignature = %s,
+                            orderStd = IF(%s = 1, 'NO_APLICA', orderStd),
+                            approvalStatus = IF(%s = 1, %s, approvalStatus),
+                            expectedDayOfMonth = COALESCE(%s, expectedDayOfMonth)
                         WHERE id = %s
-                    """, (doc_num, target_area, matched_concept, emission, reception, amount, ai_short or matched_concept, items_json_str, items_json_str, doc.get("dianEventsStatus") or "PENDIENTE", doc.get("dianEventsStatus") or "PENDIENTE", inv_id))
+                    """, (
+                        doc_num, target_area, matched_concept, emission, reception, amount,
+                        ai_short or matched_concept, items_json_str, items_json_str,
+                        doc.get("dianEventsStatus") or "PENDIENTE", doc.get("dianEventsStatus") or "PENDIENTE",
+                        only_sig, only_sig, only_sig, approval_st, exp_day, inv_id
+                    ))
                 else:
                     # Insertar nuevo registro
                     inv_id = f"inv-{doc_num.replace(' ', '-').replace('/', '-')}"
@@ -688,8 +717,8 @@ class FactureService:
                         INSERT INTO invoices (
                             id, supplier, area, service, invoiceNumber, emissionDate, deliveryDate,
                             value, signed, orderStd, oc, enFacture, delivered, aiShortSummary,
-                            itemsJson, dianEventsStatus
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            itemsJson, dianEventsStatus, onlyRequiresSignature, approvalStatus, expectedDayOfMonth
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         ON DUPLICATE KEY UPDATE
                             supplier = VALUES(supplier),
                             area = VALUES(area),
@@ -697,7 +726,10 @@ class FactureService:
                             value = VALUES(value),
                             enFacture = 'SÍ',
                             aiShortSummary = VALUES(aiShortSummary),
-                            itemsJson = IF(VALUES(itemsJson) IS NOT NULL, VALUES(itemsJson), itemsJson);
+                            itemsJson = IF(VALUES(itemsJson) IS NOT NULL, VALUES(itemsJson), itemsJson),
+                            onlyRequiresSignature = VALUES(onlyRequiresSignature),
+                            orderStd = IF(VALUES(onlyRequiresSignature) = 1, 'NO_APLICA', orderStd),
+                            approvalStatus = IF(VALUES(onlyRequiresSignature) = 1, VALUES(approvalStatus), approvalStatus);
                     """, (
                         inv_id,
                         sup_name,
@@ -708,17 +740,26 @@ class FactureService:
                         reception,
                         amount,
                         "NO",
-                        "NO",
+                        "NO_APLICA" if only_sig else "NO",
                         "",
                         "SÍ",
                         "NO",
                         ai_short or matched_concept,
                         items_json_str,
-                        doc.get("dianEventsStatus") or "PENDIENTE"
+                        doc.get("dianEventsStatus") or "PENDIENTE",
+                        only_sig,
+                        approval_st,
+                        exp_day
                     ))
 
                 # 3. Marcar documento como sincronizado
-                cur.execute("UPDATE facture_inbox_documents SET isSyncedToMain = 1, aiShortSummary = IF(%s != '', %s, aiShortSummary) WHERE id = %s", (ai_short, ai_short, facture_doc_id))
+                cur.execute("""
+                    UPDATE facture_inbox_documents 
+                    SET isSyncedToMain = 1, 
+                        aiShortSummary = IF(%s != '', %s, aiShortSummary),
+                        onlyRequiresSignature = %s
+                    WHERE id = %s
+                """, (ai_short, ai_short, only_sig, facture_doc_id))
 
                 self.add_audit_log(
                     action_type="IMPORT_TO_MAIN",

@@ -151,6 +151,13 @@ class FactureAutoDownloader:
                     finally:
                         loop.close()
 
+                # Chequeo periódico de alertas de fechas estimadas y seguimiento a Jefes
+                try:
+                    from backend.services.invoice_alert_service import alert_service
+                    alert_service.check_and_dispatch_alerts()
+                except Exception as alert_err:
+                    pass
+
                 if pending > 0:
                     # Esperar brevemente (10s) entre lotes para avanzar rápido en segundo plano
                     for _ in range(10):

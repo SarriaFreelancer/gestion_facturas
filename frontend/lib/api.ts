@@ -800,5 +800,23 @@ export const api = {
 
   getSapExcelDownloadUrl(invoiceId: string, userName?: string): string {
     return `${API_BASE_URL}/invoices/${encodeURIComponent(invoiceId)}/presolicitud/excel?userName=${encodeURIComponent(userName || 'Usuario')}`;
+  },
+
+  // Alertas de llegada estimada y seguimiento a Jefes
+  async getInvoiceAlerts(limit: number = 50): Promise<any[]> {
+    const res = await fetch(`${API_BASE_URL}/invoices/alerts?limit=${limit}`, { cache: 'no-store' });
+    if (!res.ok) return [];
+    return res.json();
+  },
+
+  async checkInvoiceAlerts(year?: number, month?: number): Promise<any> {
+    const params = new URLSearchParams();
+    if (year) params.append('year', year.toString());
+    if (month) params.append('month', month.toString());
+    const res = await fetch(`${API_BASE_URL}/invoices/alerts/check?${params.toString()}`, {
+      method: 'POST'
+    });
+    if (!res.ok) throw new Error('Error al verificar alertas de facturas');
+    return res.json();
   }
 };

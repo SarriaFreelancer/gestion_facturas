@@ -854,12 +854,24 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
                               }`}>
                                 {doc.linkedArea}
                               </span>
+                              {Boolean((doc as any).onlyRequiresSignature) && (
+                                <span className="px-1.5 py-0.2 rounded text-[8.5px] font-black bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                                  ✍️ Solo Firma
+                                </span>
+                              )}
                             </div>
                           ) : isSynced ? (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1">
-                              <Check className="w-3 h-3" />
-                              En Facturas
-                            </span>
+                            <div className="flex flex-col items-center gap-0.5">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1">
+                                <Check className="w-3 h-3" />
+                                En Facturas
+                              </span>
+                              {Boolean((doc as any).onlyRequiresSignature) && (
+                                <span className="px-1.5 py-0.2 rounded text-[8.5px] font-black bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                                  ✍️ Solo Firma
+                                </span>
+                              )}
+                            </div>
                           ) : (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400">
                               Pendiente Vincular

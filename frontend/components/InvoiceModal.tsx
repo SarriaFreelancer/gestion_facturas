@@ -43,6 +43,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   const [value, setValue] = useState<number | string>('');
   const [signed, setSigned] = useState<'SÍ' | 'NO'>('NO');
   const [orderStd, setOrderStd] = useState<'SÍ' | 'NO'>('NO');
+  const [onlyRequiresSignature, setOnlyRequiresSignature] = useState(false);
   const [oc, setOc] = useState('');
   const [enFacture, setEnFacture] = useState<'SÍ' | 'NO'>('NO');
   const [delivered, setDelivered] = useState<'SÍ' | 'NO'>('NO');
@@ -70,6 +71,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
       setValue(initialInvoice.value !== undefined ? initialInvoice.value : '');
       setSigned((initialInvoice.signed || '').toUpperCase() === 'SÍ' ? 'SÍ' : 'NO');
       setOrderStd((initialInvoice.orderStd || '').toUpperCase() === 'SÍ' ? 'SÍ' : 'NO');
+      setOnlyRequiresSignature(Boolean(initialInvoice.onlyRequiresSignature));
       setOc(initialInvoice.oc || '');
       setEnFacture((initialInvoice.enFacture || '').toUpperCase() === 'SÍ' ? 'SÍ' : 'NO');
       setDelivered((initialInvoice.delivered || '').toUpperCase() === 'SÍ' ? 'SÍ' : 'NO');
@@ -83,6 +85,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
       setValue('');
       setSigned('NO');
       setOrderStd('NO');
+      setOnlyRequiresSignature(false);
       setOc('');
       setEnFacture('NO');
       setDelivered('NO');
@@ -123,7 +126,8 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
         deliveryDate: deliveryDate || null,
         value: Number(value) || 0,
         signed: signed,
-        orderStd: orderStd,
+        orderStd: onlyRequiresSignature ? 'NO_APLICA' : orderStd,
+        onlyRequiresSignature: onlyRequiresSignature ? 1 : 0,
         oc: oc.trim(),
         enFacture: enFacture,
         delivered: delivered
@@ -362,21 +366,55 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
               </button>
             </div>
 
-            {/* ORDEN ESTÁNDAR */}
+            {/* ORDEN ESTÁNDAR O SOLO FIRMA */}
             <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-zinc-800/60 border border-slate-200 dark:border-zinc-700 flex flex-col items-center justify-between gap-1.5">
-              <span className="text-[10px] font-extrabold uppercase text-slate-600 dark:text-zinc-300">Orden Std</span>
+              <span className="text-[10px] font-extrabold uppercase text-slate-600 dark:text-zinc-300">
+                {onlyRequiresSignature ? 'Sin Pedido SAP' : 'Orden Std'}
+              </span>
               <button
                 type="button"
                 onClick={() => setOrderStd(prev => prev === 'SÍ' ? 'NO' : 'SÍ')}
+                disabled={onlyRequiresSignature}
                 className={`w-12 h-6 rounded-full px-1 flex items-center transition-all cursor-pointer border ${
-                  orderStd === 'SÍ' 
+                  onlyRequiresSignature 
+                    ? 'bg-purple-100 border-purple-300 dark:bg-purple-950/60 dark:border-purple-800 cursor-not-allowed justify-center'
+                    : orderStd === 'SÍ' 
                     ? 'bg-emerald-500 border-emerald-600 justify-end' 
                     : 'bg-slate-200 dark:bg-zinc-700 border-slate-300 dark:border-zinc-600 justify-start'
                 }`}
+                title={onlyRequiresSignature ? "Esta factura está configurada como 'Solo Firma', por lo que no requiere Solicitud de Compra ni pedido SAP" : undefined}
               >
-                <span className={`text-[8.5px] font-black mr-1 ${orderStd === 'SÍ' ? 'text-white' : 'hidden'}`}>SÍ</span>
+                {onlyRequiresSignature ? (
+                  <span className="text-[8px] font-black text-purple-700 dark:text-purple-300">N/A</span>
+                ) : (
+                  <>
+                    <span className={`text-[8.5px] font-black mr-1 ${orderStd === 'SÍ' ? 'text-white' : 'hidden'}`}>SÍ</span>
+                    <span className="w-4 h-4 rounded-full bg-white shadow-xs"></span>
+                    <span className={`text-[8.5px] font-black ml-1 ${orderStd === 'SÍ' ? 'hidden' : 'text-slate-500 dark:text-zinc-300'}`}>NO</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* TOGGLE SOLO FIRMA */}
+            <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-zinc-800/60 border border-slate-200 dark:border-zinc-700 flex flex-col items-center justify-between gap-1.5">
+              <span className="text-[10px] font-extrabold uppercase text-purple-700 dark:text-purple-300 flex items-center gap-1">
+                <span>✍️</span>
+                <span>Solo Firma</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setOnlyRequiresSignature(prev => !prev)}
+                className={`w-12 h-6 rounded-full px-1 flex items-center transition-all cursor-pointer border ${
+                  onlyRequiresSignature 
+                    ? 'bg-purple-600 border-purple-700 justify-end' 
+                    : 'bg-slate-200 dark:bg-zinc-700 border-slate-300 dark:border-zinc-600 justify-start'
+                }`}
+                title="Marca esta factura para que pase directo de la IA a Firma de Jefes, sin requerir Solicitud de Compra."
+              >
+                <span className={`text-[8.5px] font-black mr-1 ${onlyRequiresSignature ? 'text-white' : 'hidden'}`}>SÍ</span>
                 <span className="w-4 h-4 rounded-full bg-white shadow-xs"></span>
-                <span className={`text-[8.5px] font-black ml-1 ${orderStd === 'SÍ' ? 'hidden' : 'text-slate-500 dark:text-zinc-300'}`}>NO</span>
+                <span className={`text-[8.5px] font-black ml-1 ${onlyRequiresSignature ? 'hidden' : 'text-slate-500 dark:text-zinc-300'}`}>NO</span>
               </button>
             </div>
 

@@ -2,6 +2,9 @@ export interface SupplierService {
   serviceName: string;
   type: 'factura' | 'cotizacion';
   enabled?: boolean;
+  onlyRequiresSignature?: boolean;
+  expectedDayOfMonth?: number;
+  trackingContactEmail?: string;
 }
 
 export interface Supplier {
@@ -57,8 +60,29 @@ export interface Invoice {
   dianEventsStatus?: string | null;
   recurrentParentId?: string | null;
   recurrentMatchReason?: string | null;
+  onlyRequiresSignature?: boolean | number;
+  expectedDayOfMonth?: number | null;
+  estimatedArrivalDate?: string | null;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface InvoiceAlert {
+  id: string;
+  supplierId?: string;
+  supplierName: string;
+  conceptName: string;
+  area: string;
+  alertType: 'UPCOMING_DUE' | 'ARRIVED_AWAITING_SIGNATURE' | 'OVERDUE' | string;
+  estimatedDate: string;
+  monthPeriod: string;
+  invoiceNumber?: string;
+  amount?: number;
+  contactEmail?: string;
+  emailSent?: boolean | number;
+  status?: string;
+  message?: string;
+  createdAt?: string;
 }
 
 export interface EmailSettings {

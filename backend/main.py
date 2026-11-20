@@ -53,6 +53,11 @@ def startup_db_migrations():
     except Exception as e:
         print(f"Aviso en migración v6: {e}")
     try:
+        from backend.migrate_v7 import run_migration as run_migration_v7
+        run_migration_v7()
+    except Exception as e:
+        print(f"Aviso en migración v7: {e}")
+    try:
         downloader.start_worker()
     except Exception as e:
         print(f"Aviso iniciando auto_downloader: {e}")

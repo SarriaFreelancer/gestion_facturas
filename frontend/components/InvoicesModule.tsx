@@ -435,13 +435,20 @@ export const InvoicesModule: React.FC<InvoicesModuleProps> = ({
 
                       {/* SERVICIO / CONCEPTO (RESUMEN CORTO AI) */}
                       <td className="px-3 py-3 text-slate-700 dark:text-zinc-200 font-medium max-w-[200px]" title={inv.aiShortSummary || inv.service || '—'}>
-                        <div className="flex items-center gap-1.5 truncate">
-                          {inv.aiShortSummary && (
-                            <FileText className="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
+                        <div className="flex flex-col gap-0.5">
+                          <div className="flex items-center gap-1.5 truncate">
+                            {inv.aiShortSummary && (
+                              <FileText className="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
+                            )}
+                            <span className="truncate">
+                              {inv.aiShortSummary || (inv.service && !inv.service.toUpperCase().includes('SE RECIBE DOCUMENTO') ? inv.service : 'Servicio Facturación')}
+                            </span>
+                          </div>
+                          {Boolean(inv.onlyRequiresSignature) && (
+                            <span className="self-start px-1.5 py-0.2 rounded text-[8.5px] font-black bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300 border border-purple-200 dark:border-purple-800 flex items-center gap-1" title="Esta factura no requiere Solicitud de Compra; pasa directo de IA a Firma de Jefes.">
+                              ✍️ Solo Firma
+                            </span>
                           )}
-                          <span className="truncate">
-                            {inv.aiShortSummary || (inv.service && !inv.service.toUpperCase().includes('SE RECIBE DOCUMENTO') ? inv.service : 'Servicio Facturación')}
-                          </span>
                         </div>
                       </td>
 

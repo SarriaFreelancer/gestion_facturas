@@ -538,32 +538,57 @@ export const SupplierModal: React.FC<SupplierModalProps> = ({
               {services.map((srv, idx) => (
                 <div 
                   key={idx}
-                  className="p-2.5 rounded-xl bg-slate-50 dark:bg-zinc-800/60 border border-slate-200 dark:border-zinc-700 flex items-center gap-2"
+                  className="p-2.5 rounded-xl bg-slate-50 dark:bg-zinc-800/60 border border-slate-200 dark:border-zinc-700 flex flex-col gap-2"
                 >
-                  <input
-                    type="text"
-                    value={srv.serviceName}
-                    onChange={e => handleServiceChange(idx, 'serviceName', e.target.value)}
-                    placeholder="Nombre del servicio o producto"
-                    className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-xs font-bold text-slate-900 dark:text-white"
-                  />
-                  <select
-                    value={srv.type}
-                    onChange={e => handleServiceChange(idx, 'type', e.target.value)}
-                    className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-xs font-bold"
-                  >
-                    <option value="factura">Factura</option>
-                    <option value="cotizacion">Cotización</option>
-                  </select>
-                  {services.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveService(idx)}
-                      className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={srv.serviceName}
+                      onChange={e => handleServiceChange(idx, 'serviceName', e.target.value)}
+                      placeholder="Nombre del servicio o producto"
+                      className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-xs font-bold text-slate-900 dark:text-white"
+                    />
+                    <select
+                      value={srv.type}
+                      onChange={e => handleServiceChange(idx, 'type', e.target.value)}
+                      className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-xs font-bold"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                      <option value="factura">Factura</option>
+                      <option value="cotizacion">Cotización</option>
+                    </select>
+                    {services.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveService(idx)}
+                        className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] gap-2 pt-1 border-t border-slate-200/60 dark:border-zinc-700/60">
+                    <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-zinc-300 font-medium">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(srv.onlyRequiresSignature)}
+                        onChange={e => handleServiceChange(idx, 'onlyRequiresSignature', e.target.checked)}
+                        className="rounded border-slate-300 text-purple-600 focus:ring-purple-500"
+                      />
+                      <span>✍️ Solo requiere Firma (Sin Solicitud de Compra)</span>
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <span className="text-slate-500 text-[10px]">Día llegada:</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={31}
+                        value={srv.expectedDayOfMonth || ''}
+                        placeholder="5"
+                        onChange={e => handleServiceChange(idx, 'expectedDayOfMonth', parseInt(e.target.value, 10) || undefined)}
+                        className="w-12 px-1.5 py-0.5 rounded border border-slate-200 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-center text-xs font-bold"
+                      />
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>
