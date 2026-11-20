@@ -14,7 +14,8 @@ import {
   TrendingUp,
   FileSpreadsheet,
   Layers,
-  Award
+  Award,
+  AlertCircle
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { notifyError, notifySuccess } from '../lib/alerts';
@@ -32,6 +33,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, darkMo
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [capsLockActive, setCapsLockActive] = useState(false);
+
+  const checkCapsLock = (e: React.KeyboardEvent) => {
+    if (typeof e.getModifierState === 'function') {
+      setCapsLockActive(e.getModifierState('CapsLock'));
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -196,6 +204,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, darkMo
                     type="text"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
+                    onKeyDown={checkCapsLock}
+                    onKeyUp={checkCapsLock}
                     placeholder="Ej: superadmin o correo corporativo"
                     className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50/70 dark:bg-zinc-800 text-slate-900 dark:text-white text-xs font-medium focus:ring-2 focus:ring-red-500 focus:border-red-500 transition-all outline-none"
                     autoFocus
@@ -216,6 +226,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, darkMo
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
+                    onKeyDown={checkCapsLock}
+                    onKeyUp={checkCapsLock}
                     placeholder="••••••••"
                     className="w-full pl-10 pr-10 py-3 rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50/70 dark:bg-zinc-800 text-slate-900 dark:text-white text-xs font-medium focus:ring-2 focus:ring-red-500 focus:border-red-500 transition-all outline-none"
                     required
@@ -229,6 +241,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, darkMo
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
+
+                {capsLockActive && (
+                  <div className="flex items-center gap-2 text-xs font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-900/50 px-3 py-2 rounded-xl mt-2 animate-in fade-in slide-in-from-top-1 duration-150 shadow-sm">
+                    <AlertCircle className="w-4 h-4 flex-shrink-0 text-amber-500 animate-pulse" />
+                    <span>Mayúsculas activadas (Bloq Mayús encendido)</span>
+                  </div>
+                )}
               </div>
 
               <button
