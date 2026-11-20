@@ -595,10 +595,11 @@ export const AreaApprovalsModule: React.FC<AreaApprovalsModuleProps> = ({
               <tbody className="divide-y divide-slate-100 dark:divide-zinc-800 font-medium">
                 {filteredInvoices.map((inv) => {
                   const isChecked = selectedIds.includes(inv.id);
-                  const isSigned = inv.signed === 'SÍ';
-                  const isPending = inv.approvalStatus === 'Pendiente';
-                  const isApproved = inv.approvalStatus === 'Aprobado';
-                  const isRejected = inv.approvalStatus === 'Rechazado';
+                  const rawStatus = (inv.approvalStatus || '').toUpperCase().trim();
+                  const isSigned = (inv.signed || '').toUpperCase() === 'SÍ' || (inv.signed || '').toUpperCase() === 'SI';
+                  const isApproved = rawStatus === 'APROBADO' || isSigned;
+                  const isRejected = rawStatus === 'RECHAZADO';
+                  const isPending = !isApproved && !isRejected;
                   const itemsList = Array.isArray(inv.itemsJson) ? inv.itemsJson : [];
 
                   return (
@@ -876,18 +877,23 @@ export const AreaApprovalsModule: React.FC<AreaApprovalsModuleProps> = ({
                 >
                   Cerrar
                 </button>
-                {selectedInvoiceForDetail.approvalStatus === 'Pendiente' && (
-                  <button
-                    onClick={() => {
-                      handleApprove([selectedInvoiceForDetail.id]);
-                      setDetailModalOpen(false);
-                    }}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-md"
-                  >
-                    <Check className="w-4 h-4" />
-                    <span>Aprobar y Firmar Factura</span>
-                  </button>
-                )}
+                {selectedInvoiceForDetail && (() => {
+                  const mStatus = (selectedInvoiceForDetail.approvalStatus || '').toUpperCase().trim();
+                  const mSigned = (selectedInvoiceForDetail.signed || '').toUpperCase() === 'SÍ' || (selectedInvoiceForDetail.signed || '').toUpperCase() === 'SI';
+                  const mPending = mStatus !== 'APROBADO' && mStatus !== 'RECHAZADO' && !mSigned;
+                  return mPending ? (
+                    <button
+                      onClick={() => {
+                        handleApprove([selectedInvoiceForDetail.id]);
+                        setDetailModalOpen(false);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-md"
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>Aprobar y Firmar Factura</span>
+                    </button>
+                  ) : null;
+                })()}
               </div>
             </div>
           </div>

@@ -37,8 +37,15 @@ class ApprovalRepositoryMixin(BaseRepository):
                 """
                 params = []
                 if status and status != "Todos":
-                    sql += " AND i.approvalStatus = %s"
-                    params.append(status)
+                    if status.lower() == "pendiente":
+                        sql += " AND (i.approvalStatus = 'Pendiente' OR i.approvalStatus = 'PENDIENTE' OR i.approvalStatus = 'LISTA_PARA_FIRMA' OR i.approvalStatus IS NULL OR i.approvalStatus = '') AND (i.signed IS NULL OR i.signed != 'SÍ')"
+                    elif status.lower() == "aprobado":
+                        sql += " AND (i.approvalStatus = 'Aprobado' OR i.approvalStatus = 'APROBADO' OR i.signed = 'SÍ')"
+                    elif status.lower() == "rechazado":
+                        sql += " AND (i.approvalStatus = 'Rechazado' OR i.approvalStatus = 'RECHAZADO')"
+                    else:
+                        sql += " AND i.approvalStatus = %s"
+                        params.append(status)
                 
                 # Para rol Aprobador de Área: Solo áreas autorizadas y eventos DIAN completados
                 if user_role == "aprobador_area":

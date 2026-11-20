@@ -717,7 +717,7 @@ class FactureService:
                 placeholder = cur.fetchone()
 
                 items_json_str = doc.get("itemsJson") or None
-                approval_st = "LISTA_PARA_FIRMA" if only_sig and (doc.get("aiReadingStatus") == "LECTURA REALIZADA") else "PENDIENTE"
+                approval_st = "LISTA_PARA_FIRMA" if only_sig and (doc.get("aiReadingStatus") == "LECTURA REALIZADA") else "Pendiente"
 
                 if placeholder:
                     # Reutilizar y actualizar el registro placeholder
@@ -1213,7 +1213,7 @@ class FactureService:
                             "",
                             "SÍ",
                             "NO",
-                            "PENDIENTE",
+                            "Pendiente",
                             srv_desc,
                             json.dumps(extracted_items, ensure_ascii=False) if extracted_items else recurrent.get("itemsJson"),
                             "APROBADA",
