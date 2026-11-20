@@ -31,6 +31,8 @@ def run_migration():
         add_column_if_not_exists('invoices', 'onlyRequiresSignature', "TINYINT(1) NOT NULL DEFAULT 0")
         add_column_if_not_exists('invoices', 'expectedDayOfMonth', "INT NULL DEFAULT NULL")
         add_column_if_not_exists('invoices', 'estimatedArrivalDate', "VARCHAR(20) NULL DEFAULT NULL")
+        add_column_if_not_exists('invoices', 'emailSent', "VARCHAR(10) NOT NULL DEFAULT 'NO'")
+        add_column_if_not_exists('invoices', 'emailSentAt', "DATETIME NULL DEFAULT NULL")
 
         # 2. Columnas en facture_inbox_documents
         add_column_if_not_exists('facture_inbox_documents', 'onlyRequiresSignature', "TINYINT(1) NOT NULL DEFAULT 0")
