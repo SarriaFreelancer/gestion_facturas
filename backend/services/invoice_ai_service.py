@@ -210,7 +210,7 @@ class InvoiceAIService:
             try:
                 from google import genai
                 from google.genai import types
-                client = genai.Client(api_key=gemini_api_key, http_options=types.HttpOptions(timeout=30000))
+                client = genai.Client(api_key=gemini_api_key, http_options=types.HttpOptions(timeout=60000))
 
                 target_doc = basic.get("documentNumber") or ""
                 prompt = f"""
@@ -274,7 +274,7 @@ class InvoiceAIService:
                     contents.append(f"\n--- TEXTO DEL DOCUMENTO (TODAS LAS PÁGINAS) ---\n{text[:100000]}")
                 contents.append(prompt)
 
-                for model_name in ["gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.1-flash-lite"]:
+                for model_name in ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.7-flash"]:
                     try:
                         response = client.models.generate_content(
                             model=model_name,
@@ -867,12 +867,15 @@ class InvoiceAIService:
             "medioPago": parsed.get("medioPago") or "Transferencia",
             "moneda": parsed.get("moneda") or "COP",
             "subtotalSinIva": subtotal,
+            "subtotal": subtotal,
             "totalIva": total_iva,
+            "iva": total_iva,
             "tieneIva": total_iva > 0 or items_con_iva > 0,
             "totalItems": len(items),
             "itemsConIvaCount": items_con_iva,
             "itemsSinIvaCount": items_sin_iva,
             "totalConIva": total_con_iva,
+            "total": total_con_iva,
             "retenciones": parsed.get("retenciones") or {"totalRetenciones": 0.0},
             "totalPagarNeto": float(parsed.get("totalPagarNeto") or total_con_iva),
             "items": items,

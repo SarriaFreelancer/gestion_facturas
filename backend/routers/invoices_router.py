@@ -184,12 +184,6 @@ def get_system_date_status(month: Optional[str] = None, year: Optional[str] = No
     # A partir del día 1 del mes destino es apto para inicializar en 0
     can_generate_zero_template = is_same_or_past_month and (cur_day >= 1)
 
-    if can_generate_zero_template:
-        try:
-            repo.generate_month_template(str(target_year_val), target_month_name.capitalize())
-        except Exception:
-            pass
-
     return {
         "serverDate": now.strftime("%Y-%m-%d %H:%M:%S"),
         "currentDay": cur_day,

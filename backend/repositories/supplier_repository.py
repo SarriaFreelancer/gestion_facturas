@@ -117,6 +117,9 @@ class SupplierRepositoryMixin(BaseRepository):
             with conn.cursor() as cursor:
                 cursor.execute("SELECT id FROM invoices")
                 existing_ids = {r["id"] for r in cursor.fetchall()}
+                cursor.execute("CREATE TABLE IF NOT EXISTS deleted_invoice_slots (id VARCHAR(100) PRIMARY KEY, deletedAt DATETIME)")
+                cursor.execute("SELECT id FROM deleted_invoice_slots")
+                deleted_slot_ids = {r["id"] for r in cursor.fetchall()}
 
                 for idx, srv in enumerate(services):
                     if srv.get("enabled") == False:
@@ -134,6 +137,9 @@ class SupplierRepositoryMixin(BaseRepository):
 
                     est_date = f"{target_year}-{target_m_num:02d}-{exp_day:02d}" if exp_day else None
                     auto_id = f"rec-{clean_sup_id}-{idx}-{target_year}-{target_month}"
+
+                    if auto_id in deleted_slot_ids:
+                        continue
 
                     if auto_id in existing_ids:
                         cursor.execute("""

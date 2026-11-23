@@ -324,14 +324,38 @@ class InvoiceRepositoryMixin(BaseRepository):
                 row = cursor.fetchone()
                 inv_num = (row.get("invoiceNumber") or "").strip() if row else ""
 
-                # 2. Eliminar de sap_presolicitudes si existe
-                cursor.execute("DELETE FROM sap_presolicitudes WHERE invoiceId = %s OR (docNumber = %s AND docNumber != '')", (invoice_id, inv_num))
+                # 2. Eliminar registros dependientes con clave foránea o asociación
+                try:
+                    cursor.execute("DELETE FROM audit_logs WHERE invoiceId = %s", (invoice_id,))
+                except Exception:
+                    pass
+                try:
+                    cursor.execute("DELETE FROM documents WHERE invoiceId = %s", (invoice_id,))
+                except Exception:
+                    pass
+                try:
+                    cursor.execute("DELETE FROM sap_presolicitudes WHERE invoiceId = %s OR (docNumber = %s AND docNumber != '')", (invoice_id, inv_num))
+                except Exception:
+                    pass
+                if inv_num:
+                    try:
+                        cursor.execute("DELETE FROM invoice_alerts WHERE invoiceNumber = %s", (inv_num,))
+                    except Exception:
+                        pass
 
-                # 3. Eliminar la factura
+                # 3. Registrar como slot recurrente eliminado para no resucitarlo
+                if invoice_id.startswith("rec-"):
+                    try:
+                        cursor.execute("CREATE TABLE IF NOT EXISTS deleted_invoice_slots (id VARCHAR(100) PRIMARY KEY, deletedAt DATETIME)")
+                        cursor.execute("INSERT IGNORE INTO deleted_invoice_slots (id, deletedAt) VALUES (%s, NOW())", (invoice_id,))
+                    except Exception:
+                        pass
+
+                # 4. Eliminar la factura
                 cursor.execute("DELETE FROM invoices WHERE id = %s", (invoice_id,))
                 deleted = cursor.rowcount > 0
 
-                # 4. Si tenía número de factura, marcar en Facture como NO sincronizada para que se pueda volver a vincular
+                # 5. Si tenía número de factura, marcar en Facture como NO sincronizada para que se pueda volver a vincular
                 if inv_num:
                     cursor.execute("UPDATE facture_inbox_documents SET isSyncedToMain = 0 WHERE documentNumber = %s", (inv_num,))
                     try:
@@ -351,6 +375,7 @@ class InvoiceRepositoryMixin(BaseRepository):
                         """, (invoice_id,))
                     except Exception:
                         pass
+                conn.commit()
                 return deleted
 
     def clean_invoices(self) -> bool:
@@ -406,6 +431,11 @@ class InvoiceRepositoryMixin(BaseRepository):
 
         with self.get_connection() as conn:
             with conn.cursor() as cursor:
+                # Cargar slots recurrentes explícitamente eliminados por el usuario para no resucitarlos
+                cursor.execute("CREATE TABLE IF NOT EXISTS deleted_invoice_slots (id VARCHAR(100) PRIMARY KEY, deletedAt DATETIME)")
+                cursor.execute("SELECT id FROM deleted_invoice_slots")
+                deleted_slot_ids = {r["id"] for r in cursor.fetchall()}
+
                 for sup in suppliers:
                     services = sup.get("services") or []
                     sup_area = sup.get("area") or "Tecnología (TI)"
@@ -432,7 +462,9 @@ class InvoiceRepositoryMixin(BaseRepository):
                         clean_sup_id = (sup.get("id") or "").replace(" ", "-")
                         auto_id = f"rec-{clean_sup_id}-{idx}-{target_year}-{target_month.lower()}"
 
-                        # Verificar si ya existe este concepto para el mes
+                        # Verificar si fue eliminado explícitamente o ya existe este concepto para el mes
+                        if auto_id in deleted_slot_ids:
+                            continue
                         already_exists = any(i.get("id") == auto_id for i in existing_invoices)
                         if already_exists:
                             continue
