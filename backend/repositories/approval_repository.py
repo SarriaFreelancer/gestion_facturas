@@ -19,6 +19,7 @@ class ApprovalRepositoryMixin(BaseRepository):
                         i.*,
                         s.sapCode as supplierSapCode,
                         s.nit as supplierNit,
+                        s.services as supplierServices,
                         ca.costCenterCode as areaCostCenterCode,
                         ca.director as areaDirector,
                         ca.headOrCoord as areaHead,
@@ -119,6 +120,23 @@ class ApprovalRepositoryMixin(BaseRepository):
                     srv_curr = str(r.get("service") or "").strip()
                     if not srv_curr or "SE RECIBE DOCUMENTO" in srv_curr.upper() or srv_curr.startswith("Facturación Electrónica DIAN"):
                         r["service"] = ai_short or f"Servicio {r.get('supplier') or 'Facturación'}"
+
+                    # Determinar si el concepto del proveedor o la factura está marcado como Solo Requiere Firma
+                    only_sig = bool(r.get("onlyRequiresSignature"))
+                    if not only_sig and r.get("supplierServices"):
+                        try:
+                            s_services = json.loads(r["supplierServices"]) if isinstance(r["supplierServices"], str) else (r["supplierServices"] or [])
+                            inv_srv = (r.get("service") or "").strip().lower()
+                            for s in s_services:
+                                s_name = (s.get("serviceName") or "").strip().lower()
+                                if s.get("onlyRequiresSignature"):
+                                    # Si coincide el nombre del concepto o el proveedor solo tiene un concepto
+                                    if len(s_services) == 1 or s_name == inv_srv or s_name in inv_srv or inv_srv in s_name:
+                                        only_sig = True
+                                        break
+                        except Exception:
+                            pass
+                    r["onlyRequiresSignature"] = 1 if only_sig else 0
                 return rows
 
     def approve_invoices_by_area(self, invoice_ids: List[str], approver_name: str) -> Dict[str, Any]:

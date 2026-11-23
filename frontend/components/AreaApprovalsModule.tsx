@@ -731,15 +731,25 @@ export const AreaApprovalsModule: React.FC<AreaApprovalsModuleProps> = ({
                             <Eye className="w-3.5 h-3.5" />
                           </button>
 
-                          {/* BOTÓN PREVISUALIZAR PLANTILLA SAP */}
-                          <button
-                            onClick={() => handleOpenSapPreview(inv)}
-                            className="px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/50 font-bold text-[10.5px] flex items-center gap-1 cursor-pointer transition-all"
-                            title="Ver Plantilla de Solicitud de Compra SAP"
-                          >
-                            <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-600" />
-                            <span>Plantilla SAP</span>
-                          </button>
+                          {/* BOTÓN PREVISUALIZAR PLANTILLA SAP (Omitir si el concepto solo requiere firma) */}
+                          {!Boolean(inv.onlyRequiresSignature) ? (
+                            <button
+                              onClick={() => handleOpenSapPreview(inv)}
+                              className="px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/50 font-bold text-[10.5px] flex items-center gap-1 cursor-pointer transition-all"
+                              title="Ver Plantilla de Solicitud de Compra SAP"
+                            >
+                              <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-600" />
+                              <span>Plantilla SAP</span>
+                            </button>
+                          ) : (
+                            <span 
+                              className="px-2 py-1 rounded-lg bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800/60 font-extrabold text-[10px] flex items-center gap-1 select-none"
+                              title="Concepto marcado como 'Solo Requiere Firma'. No requiere Solicitud de Compra SAP."
+                            >
+                              <span>✍️</span>
+                              <span>Solo Firma</span>
+                            </span>
+                          )}
 
                           {/* APROBAR INDIVIDUAL */}
                           {isPending && (
@@ -857,18 +867,25 @@ export const AreaApprovalsModule: React.FC<AreaApprovalsModuleProps> = ({
             </div>
 
             <div className="p-4 border-t border-slate-100 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-800/40 flex flex-wrap justify-between items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const inv = selectedInvoiceForDetail;
-                  setDetailModalOpen(false);
-                  handleOpenSapPreview(inv);
-                }}
-                className="px-3.5 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all"
-              >
-                <FileSpreadsheet className="w-4 h-4 text-indigo-600" />
-                <span>Abrir Plantilla SAP (Total ML: ${formatCurrency(selectedInvoiceForDetail.value)})</span>
-              </button>
+              {!Boolean(selectedInvoiceForDetail?.onlyRequiresSignature) ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const inv = selectedInvoiceForDetail;
+                    setDetailModalOpen(false);
+                    handleOpenSapPreview(inv);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-indigo-600" />
+                  <span>Abrir Plantilla SAP (Total ML: ${formatCurrency(selectedInvoiceForDetail.value)})</span>
+                </button>
+              ) : (
+                <div className="px-3 py-1.5 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800/60 text-xs font-extrabold flex items-center gap-1.5 select-none">
+                  <span>✍️</span>
+                  <span>Solo Requiere Firma • Trámite Directo (Sin Plantilla SAP)</span>
+                </div>
+              )}
 
               <div className="flex items-center gap-2">
                 <button
