@@ -1934,17 +1934,49 @@ class FactureService:
                 await self._ensure_logged_in(page, username, password, nit)
                 steps_log[-1]["status"] = "SUCCESS"
 
-                # --- FASE 2: NAVEGACIÓN A INBOX -> RECIBIDOS ---
+                # --- FASE 2: NAVEGACIÓN A INBOX -> RECIBIDOS / CARPETA DEL DOCUMENTO ---
                 steps_log.append({"phase": 2, "name": "Navegación a Recibidos", "status": "RUNNING"})
+                folder_hint = "Recibidos"
+                try:
+                    with self.repo.get_connection() as conn:
+                        with conn.cursor() as cur:
+                            cur.execute(
+                                "SELECT folderType FROM facture_inbox_documents WHERE documentNumber = %s OR id = %s LIMIT 1",
+                                (target_doc_number, f"facture-{target_doc_number.replace(' ', '-').replace('/', '-')}")
+                            )
+                            row_f = cur.fetchone()
+                            if row_f and row_f.get("folderType"):
+                                folder_hint = row_f["folderType"]
+                except Exception:
+                    pass
+
                 await self._navigate_to_inbox_recibidos(page)
+                folder_lower = folder_hint.lower()
+                if "contado" in folder_lower:
+                    contado_btn = page.locator('text="Contado"').first
+                    if await contado_btn.count() > 0:
+                        await contado_btn.click()
+                        await page.wait_for_timeout(2500)
+                if "procesados" in folder_lower:
+                    proc_t = page.locator("div[role='tab']:has-text('PROCESADOS'), .mat-mdc-tab:has-text('PROCESADOS'), button:has-text('PROCESADOS')").first
+                    if await proc_t.count() > 0:
+                        await proc_t.click()
+                        await page.wait_for_timeout(2500)
                 steps_log[-1]["status"] = "SUCCESS"
 
                 # --- FASE 3: BÚSQUEDA Y PAGINACIÓN ---
                 steps_log.append({"phase": 3, "name": "Búsqueda & Paginación", "status": "RUNNING"})
                 found = await self._find_and_open_invoice_with_pagination(page, target_doc_number, max_pages=20)
+                if not found and "contado" not in folder_lower:
+                    # Respaldo: buscar en Contado -> Recibidos si no estaba en Crédito
+                    contado_btn = page.locator('text="Contado"').first
+                    if await contado_btn.count() > 0:
+                        await contado_btn.click()
+                        await page.wait_for_timeout(2500)
+                        found = await self._find_and_open_invoice_with_pagination(page, target_doc_number, max_pages=15)
                 if not found:
                     steps_log[-1]["status"] = "NOT_FOUND"
-                    raise ValueError(f"El documento {target_doc_number} no fue encontrado en las páginas de Recibidos.")
+                    raise ValueError(f"El documento {target_doc_number} no fue encontrado en las páginas de {folder_hint}.")
                 steps_log[-1]["status"] = "SUCCESS"
 
                 # Extraer y persistir detalles completos del <mat-card> de la factura
