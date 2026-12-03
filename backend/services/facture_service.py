@@ -1388,21 +1388,38 @@ class FactureService:
         # 4. Verificar si el PDF existente en disco coincide realmente con esta factura
         alt_clean = self._normalize_doc_id(clean_doc)
         alt_pdf_path = os.path.join(UPLOADS_DIR, f"Factura_{alt_clean}.pdf")
-        if not os.path.exists(dest_pdf_path) and os.path.exists(alt_pdf_path) and os.path.getsize(alt_pdf_path) > 100:
-            try:
-                import shutil
-                shutil.copyfile(alt_pdf_path, dest_pdf_path)
-            except Exception:
-                pass
+        db_pdf_rel = (doc_data.get("pdfPath") or "").strip()
+        db_pdf_abs = os.path.abspath(db_pdf_rel) if db_pdf_rel else ""
+
+        if not os.path.exists(dest_pdf_path) or os.path.getsize(dest_pdf_path) <= 100:
+            for cand_path in [alt_pdf_path, db_pdf_abs]:
+                if cand_path and os.path.exists(cand_path) and os.path.getsize(cand_path) > 100:
+                    try:
+                        import shutil
+                        if os.path.abspath(cand_path) != os.path.abspath(dest_pdf_path):
+                            shutil.copyfile(cand_path, dest_pdf_path)
+                        break
+                    except Exception:
+                        pass
 
         if os.path.exists(dest_pdf_path) and os.path.getsize(dest_pdf_path) > 100 and not force_download:
             try:
                 pdf_text = InvoiceAIService.extract_text_from_pdf(dest_pdf_path)
-                clean_num_only = re.sub(r"^[A-Z\-_]+", "", clean_doc).strip()
-                if clean_doc.upper() not in pdf_text.upper() and (clean_num_only and clean_num_only not in pdf_text):
-                    print(f"[AVISO] El PDF en disco {dest_pdf_path} no corresponde a la factura {clean_doc}. Eliminando archivo cruzado para re-descargar.")
-                    try: os.remove(dest_pdf_path)
-                    except Exception: pass
+                norm_pdf_text = re.sub(r"[^A-Za-z0-9]", "", pdf_text or "").upper()
+                norm_doc = self._normalize_doc_id(clean_doc)
+                norm_num_only = re.sub(r"^[A-Z]+", "", norm_doc)
+                if len(norm_pdf_text) > 50:
+                    doc_matches = (
+                        clean_doc.upper() in pdf_text.upper()
+                        or (norm_doc and norm_doc in norm_pdf_text)
+                        or (norm_num_only and len(norm_num_only) >= 4 and norm_num_only in norm_pdf_text)
+                    )
+                    if not doc_matches:
+                        print(f"[AVISO] El PDF en disco {dest_pdf_path} no corresponde a la factura {clean_doc}. Eliminando archivo cruzado para re-descargar.")
+                        try:
+                            os.remove(dest_pdf_path)
+                        except Exception:
+                            pass
             except Exception as e:
                 print(f"Error verificando PDF en disco: {e}")
 
@@ -1553,9 +1570,10 @@ class FactureService:
         analysis = InvoiceAIService.analyze_invoice_pdf(dest_pdf_path, doc_data)
 
         # 8. Matching de Proveedor y Concepto
+        emisor_info = analysis.get("emisor") if isinstance(analysis.get("emisor"), dict) else {}
         supplier_match = self.match_supplier_and_concept(
-            issuer_name=doc_data.get("issuerName") or analysis["emisor"]["razonSocial"],
-            issuer_nit=doc_data.get("issuerNit") or analysis["emisor"]["nit"],
+            issuer_name=doc_data.get("issuerName") or emisor_info.get("razonSocial") or "",
+            issuer_nit=doc_data.get("issuerNit") or emisor_info.get("nit") or "",
             amount=float(analysis.get("totalConIva") or doc_data.get("detailAmount") or 0.0),
             raw_detail=analysis.get("resumenCorto") or analysis.get("conceptoPrincipalSugerido") or doc_data.get("rawDetail") or ""
         )
@@ -1714,10 +1732,21 @@ class FactureService:
 
         submit_btn = page.locator('button[type="submit"], button:has-text("Iniciar sesión"), button:has-text("Ingresar")').first
         await submit_btn.click()
-        await page.wait_for_timeout(3500)
+
+        # Esperar hasta que aparezca el menú principal o el modal de selección de NIT
+        nit_input = page.locator('.cdk-overlay-pane input[formcontrolname="nit"], input[formcontrolname="nit"], input[placeholder*="NIT"]').first
+        docs_loc = page.locator('text="Documentos"').first
+        for _ in range(12):
+            await page.wait_for_timeout(1000)
+            try:
+                if await nit_input.count() > 0 and await nit_input.is_visible():
+                    break
+                if await docs_loc.count() > 0 and await docs_loc.is_visible():
+                    return
+            except Exception:
+                pass
 
         # Modal de selección de NIT de la empresa
-        nit_input = page.locator('.cdk-overlay-pane input[formcontrolname="nit"], input[formcontrolname="nit"], input[placeholder*="NIT"]').first
         if await nit_input.count() > 0 and await nit_input.is_visible():
             await nit_input.fill(nit)
             send_btn = page.locator('.cdk-overlay-pane button:has-text("Enviar"), mat-dialog-container button:has-text("Enviar"), button:has-text("Enviar")').first

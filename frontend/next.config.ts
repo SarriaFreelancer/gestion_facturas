@@ -3,6 +3,9 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   productionBrowserSourceMaps: false,
   poweredByHeader: false,
+  experimental: {
+    proxyTimeout: 300000,
+  },
   async rewrites() {
     return [
       {

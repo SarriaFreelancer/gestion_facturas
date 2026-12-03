@@ -121,6 +121,8 @@ def inspect_and_read_invoice(payload: InspectPayload):
         )
         return res
     except Exception as e:
+        import traceback
+        traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
 
 class ApproveAiReadingPayload(BaseModel):

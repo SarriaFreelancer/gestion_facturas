@@ -210,7 +210,7 @@ class InvoiceAIService:
             try:
                 from google import genai
                 from google.genai import types
-                client = genai.Client(api_key=gemini_api_key, http_options=types.HttpOptions(timeout=60000))
+                client = genai.Client(api_key=gemini_api_key, http_options=types.HttpOptions(timeout=25000))
 
                 target_doc = basic.get("documentNumber") or ""
                 prompt = f"""
@@ -274,7 +274,7 @@ class InvoiceAIService:
                     contents.append(f"\n--- TEXTO DEL DOCUMENTO (TODAS LAS PÁGINAS) ---\n{text[:100000]}")
                 contents.append(prompt)
 
-                for model_name in ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.7-flash"]:
+                for model_name in ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"]:
                     try:
                         response = client.models.generate_content(
                             model=model_name,
@@ -289,11 +289,14 @@ class InvoiceAIService:
                             json_match = re.search(r"\{[\s\S]*\}", raw_resp)
                             if json_match:
                                 parsed_json = json.loads(json_match.group(0))
-                                norm = cls._normalize_analysis_result(parsed_json, basic)
-                                if len(norm.get("items", [])) > 0:
-                                    norm["isAi"] = True
-                                    norm["aiModel"] = model_name
-                                    return norm
+                                if isinstance(parsed_json, list) and parsed_json and isinstance(parsed_json[0], dict):
+                                    parsed_json = parsed_json[0]
+                                if isinstance(parsed_json, dict):
+                                    norm = cls._normalize_analysis_result(parsed_json, basic)
+                                    if len(norm.get("items", [])) > 0:
+                                        norm["isAi"] = True
+                                        norm["aiModel"] = model_name
+                                        return norm
                     except Exception as mod_err:
                         print(f"[InvoiceAIService] Modelo {model_name} falló o sin cuota ({mod_err}). Probando siguiente modelo...")
                         continue
@@ -749,14 +752,16 @@ class InvoiceAIService:
     @classmethod
     def _normalize_analysis_result(cls, parsed: Dict[str, Any], basic: Dict[str, Any]) -> Dict[str, Any]:
         """Asegura tipos numéricos y consistencia exacta en el resultado de IA."""
-        subtotal = float(parsed.get("subtotalSinIva") or 0.0)
-        total_iva = float(parsed.get("totalIva") or 0.0)
-        total_con_iva = float(parsed.get("totalConIva") or basic.get("detailAmount") or 0.0)
+        subtotal = float(cls._parse_currency_str(parsed.get("subtotalSinIva") or 0.0))
+        total_iva = float(cls._parse_currency_str(parsed.get("totalIva") or 0.0))
+        total_con_iva = float(cls._parse_currency_str(parsed.get("totalConIva") or basic.get("detailAmount") or 0.0))
 
         if total_con_iva == 0.0 and subtotal > 0:
             total_con_iva = subtotal + total_iva
 
         items = parsed.get("items", [])
+        if not isinstance(items, list):
+            items = []
         idx = 1
         for it in items:
             it["numeroItem"] = it.get("numeroItem") or idx
@@ -877,7 +882,7 @@ class InvoiceAIService:
             "totalConIva": total_con_iva,
             "total": total_con_iva,
             "retenciones": parsed.get("retenciones") or {"totalRetenciones": 0.0},
-            "totalPagarNeto": float(parsed.get("totalPagarNeto") or total_con_iva),
+            "totalPagarNeto": float(cls._parse_currency_str(parsed.get("totalPagarNeto") or total_con_iva)),
             "items": items,
             "resumenCorto": resumen_corto,
             "conceptoPrincipalSugerido": concept,
@@ -886,11 +891,13 @@ class InvoiceAIService:
         }
 
     @staticmethod
-    def _parse_currency_str(val_str: str) -> float:
-        """Parsea strings numéricos colombianos como '1.250.300,50' o '1,250,300.50' a float."""
-        if not val_str:
+    def _parse_currency_str(val_str: Any) -> float:
+        """Parsea números o strings numéricos colombianos como '1.250.300,50' o '1,250,300.50' a float."""
+        if val_str is None or val_str == "":
             return 0.0
-        clean = val_str.strip().replace("$", "").replace(" ", "")
+        if isinstance(val_str, (int, float)):
+            return float(val_str)
+        clean = str(val_str).strip().replace("$", "").replace(" ", "")
         if "," in clean and "." in clean:
             if clean.rfind(",") > clean.rfind("."):
                 clean = clean.replace(".", "").replace(",", ".")
