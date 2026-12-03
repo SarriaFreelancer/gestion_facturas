@@ -2113,13 +2113,64 @@ class FactureService:
                                 await volver_btn.click()
                                 await page.wait_for_timeout(3000)
 
-                    # 2. Evento: Recibo del Bien / Servicio (032) - Icono 'received' SVG
+                    # 2. Evento: Recibo del Bien / Servicio (032) - Icono 'received' SVG -> /action/RECEIVEGOODS
                     recibo_btn = page.locator('button:has(mat-icon[svgicon="received"]), button:has(mat-icon[data-mat-icon-name="received"]), button:has-text("Recibo de Bien"), button:has-text("Recepción de Bien"), button:has-text("Recibo del bien"), button[title*="Recibo"]').first
                     if await recibo_btn.count() > 0 and await recibo_btn.is_visible():
+                        self.add_audit_log(
+                            action_type="EVENT_032_RECIBO",
+                            status="INFO",
+                            message=f"Ejecutando Recibo de Bien / Servicio (RECEIVEGOODS) para documento {target_doc_number}...",
+                            doc_number=target_doc_number
+                        )
                         await recibo_btn.click()
-                        await page.wait_for_timeout(2000)
+                        await page.wait_for_timeout(2500)
+                        if "RECEIVEGOODS" not in (page.url or "").upper() and await page.locator('mat-form-field:has(mat-label:has-text("Motivo"))').count() == 0:
+                            await recibo_btn.dblclick()
+                            await page.wait_for_timeout(2500)
+
+                        # 2.1 Seleccionar Motivo -> Otro
+                        motive_rec_select = page.locator('mat-form-field:has(mat-label:has-text("Motivo")) mat-select, mat-select[formcontrolname="motive"]').first
+                        if await motive_rec_select.count() > 0 and await motive_rec_select.is_visible():
+                            await motive_rec_select.click()
+                            await page.wait_for_timeout(1000)
+                            otro_option = page.locator('mat-option:has-text("Otro"), .mat-mdc-option:has-text("Otro"), [role="option"]:has-text("Otro")').first
+                            if await otro_option.count() > 0 and await otro_option.is_visible():
+                                await otro_option.click()
+                                await page.wait_for_timeout(800)
+
+                        # 2.2 Seleccionar Tipo de identificación -> Cédula de Ciudadanía
+                        id_type_select = page.locator('mat-form-field:has(mat-label:has-text("Tipo de identificaci")) mat-select, mat-select[formcontrolname*="type" i], mat-select[formcontrolname*="identif" i]').first
+                        if await id_type_select.count() > 0 and await id_type_select.is_visible():
+                            await id_type_select.click()
+                            await page.wait_for_timeout(1000)
+                            cc_option = page.locator('mat-option:has-text("Cédula de Ciudadanía"), .mat-mdc-option:has-text("Cédula de Ciudadanía"), [role="option"]:has-text("Cédula de Ciudadanía")').first
+                            if await cc_option.count() > 0 and await cc_option.is_visible():
+                                await cc_option.click()
+                                await page.wait_for_timeout(800)
+
+                        # 2.3 Llenar No. de identificación, Nombres y Apellidos
+                        rec_id_input = page.locator('mat-form-field:has(mat-label:has-text("No. de identificaci")) input, input[formcontrolname*="identif" i], input[formcontrolname*="document" i], input[placeholder*="identificaci" i]').first
+                        if await rec_id_input.count() > 0 and await rec_id_input.is_visible():
+                            await rec_id_input.fill(resp_id)
+
+                        rec_name_input = page.locator('mat-form-field:has(mat-label:has-text("Nombres")) input, input[formcontrolname*="first" i], input[formcontrolname="name"], input[placeholder*="Nombres" i]').first
+                        if await rec_name_input.count() > 0 and await rec_name_input.is_visible():
+                            await rec_name_input.fill(resp_name)
+
+                        rec_last_input = page.locator('mat-form-field:has(mat-label:has-text("Apellidos")) input, input[formcontrolname*="last" i], input[placeholder*="Apellidos" i]').first
+                        if await rec_last_input.count() > 0 and await rec_last_input.is_visible():
+                            await rec_last_input.fill(resp_last)
+
+                        await page.wait_for_timeout(500)
+
+                        # 2.4 Click en botón Guardar (icono floppy disk abajo a la derecha)
+                        save_rec_btn = page.locator('button:has(mat-icon:has-text("save")), button[mattooltip*="Guardar"], button:has-text("Guardar")').first
+                        if await save_rec_btn.count() > 0 and await save_rec_btn.is_visible():
+                            await save_rec_btn.click()
+                            await page.wait_for_timeout(4000)
+
                         confirm_btn = page.locator('mat-dialog-container button:has-text("Aceptar"), mat-dialog-container button:has-text("Confirmar"), mat-dialog-container button:has-text("Sí")').first
-                        if await confirm_btn.count() > 0:
+                        if await confirm_btn.count() > 0 and await confirm_btn.is_visible():
                             await confirm_btn.click()
                             await page.wait_for_timeout(3000)
 
