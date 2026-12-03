@@ -4,7 +4,26 @@ import re
 import json
 import time
 import zipfile
+import threading
 from typing import List, Dict, Any, Optional
+
+PLAYWRIGHT_SESSION_LOCK = threading.Lock()
+_user_ops_lock = threading.Lock()
+_active_user_ops = 0
+
+def begin_user_playwright_op() -> None:
+    global _active_user_ops
+    with _user_ops_lock:
+        _active_user_ops += 1
+
+def end_user_playwright_op() -> None:
+    global _active_user_ops
+    with _user_ops_lock:
+        _active_user_ops = max(0, _active_user_ops - 1)
+
+def has_active_user_playwright_op() -> bool:
+    with _user_ops_lock:
+        return _active_user_ops > 0
 from datetime import datetime
 from playwright.async_api import async_playwright
 from backend.repositories.mysql_repository import MySQLRepository
@@ -1758,9 +1777,21 @@ class FactureService:
 
     async def _navigate_to_inbox_recibidos(self, page) -> None:
         """Navega de forma segura a Documentos -> Inbox -> Recibidos."""
-        # Click en menú Documentos
-        docs_menu = page.locator('text="Documentos"')
-        await docs_menu.wait_for(state="visible", timeout=15000)
+        # Click en menú Documentos (con reintento único si la sesión se refrescó)
+        docs_menu = page.locator('text="Documentos"').first
+        try:
+            await docs_menu.wait_for(state="visible", timeout=15000)
+        except Exception:
+            creds = self.get_credentials()
+            await page.reload(wait_until="domcontentloaded", timeout=25000)
+            await self._ensure_logged_in(
+                page,
+                creds.get("username") or "TicsEnriko",
+                creds.get("password") or "Septiembre2026*",
+                creds.get("nit") or "890330035"
+            )
+            docs_menu = page.locator('text="Documentos"').first
+            await docs_menu.wait_for(state="visible", timeout=15000)
         await docs_menu.click()
         await page.wait_for_timeout(1000)
 
@@ -2391,6 +2422,9 @@ class FactureService:
             message=f"Iniciando descarga masiva de PDFs para hasta {max_docs} facturas en {folder}."
         )
 
+        if has_active_user_playwright_op() or not PLAYWRIGHT_SESSION_LOCK.acquire(blocking=False):
+            return {"success": True, "downloaded": 0, "skipped": 0, "errors": [], "deferred": True}
+
         try:
             async with async_playwright() as p:
                 browser = await p.chromium.launch(headless=True, args=PLAYWRIGHT_CHROMIUM_ARGS)
@@ -2415,23 +2449,23 @@ class FactureService:
                             await proc_t.click()
                             await page.wait_for_timeout(3000)
                     else:
-                        rec_t = page.locator("div[role='tab']:has-text('RECIBIDOS'), .mat-mdc-tab:has-text('RECIBIDOS'), button:has-text('RECIBIDOS')").first
-                        if await rec_t.count() > 0:
+                        rec_t = page.locator("div[role='tab']:has-text('RECIBIDOS'), .mat-mdc-tab:has-text('RECIBIDOS')").first
+                        if await rec_t.count() > 0 and await rec_t.is_enabled():
                             await rec_t.click()
                             await page.wait_for_timeout(2500)
                 elif "procesados" in folder_lower:
-                    proc_t = page.locator("div[role='tab']:has-text('PROCESADOS'), .mat-mdc-tab:has-text('PROCESADOS'), button:has-text('PROCESADOS')").first
-                    if await proc_t.count() > 0:
+                    proc_t = page.locator("div[role='tab']:has-text('PROCESADOS'), .mat-mdc-tab:has-text('PROCESADOS')").first
+                    if await proc_t.count() > 0 and await proc_t.is_enabled():
                         await proc_t.click()
                         await page.wait_for_timeout(3000)
                 else:
-                    rec_t = page.locator("div[role='tab']:has-text('RECIBIDOS'), .mat-mdc-tab:has-text('RECIBIDOS'), button:has-text('RECIBIDOS')").first
-                    if await rec_t.count() > 0:
+                    rec_t = page.locator("div[role='tab']:has-text('RECIBIDOS'), .mat-mdc-tab:has-text('RECIBIDOS')").first
+                    if await rec_t.count() > 0 and await rec_t.is_enabled():
                         await rec_t.click()
                         await page.wait_for_timeout(2500)
 
                 current_page = 1
-                while downloaded_count < max_docs:
+                while downloaded_count < max_docs and not has_active_user_playwright_op():
                     await page.wait_for_timeout(2500)
                     rows = page.locator("tr")
                     row_count = await rows.count()
@@ -2439,7 +2473,7 @@ class FactureService:
                         break
 
                     for i in range(row_count):
-                        if downloaded_count >= max_docs:
+                        if downloaded_count >= max_docs or has_active_user_playwright_op():
                             break
 
                         row = page.locator("tr").nth(i)
@@ -2556,6 +2590,11 @@ class FactureService:
                 "downloaded": downloaded_count,
                 "skipped": skipped_count
             }
+        finally:
+            try:
+                PLAYWRIGHT_SESSION_LOCK.release()
+            except RuntimeError:
+                pass
 
         self.add_audit_log(
             action_type="BATCH_PDF_DOWNLOAD_SUCCESS",

@@ -6,7 +6,13 @@ from fastapi import APIRouter, HTTPException, BackgroundTasks
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
-from backend.services.facture_service import FactureService, UPLOADS_DIR
+from backend.services.facture_service import (
+    FactureService,
+    UPLOADS_DIR,
+    PLAYWRIGHT_SESSION_LOCK,
+    begin_user_playwright_op,
+    end_user_playwright_op,
+)
 from backend.utils.storage_hierarchy import find_invoice_pdf_in_uploads
 
 router = APIRouter(prefix="/facture", tags=["Facture.co"])
@@ -26,9 +32,14 @@ def run_in_proactor_thread(coro_fn, *args, **kwargs):
         finally:
             loop.close()
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-        future = executor.submit(target)
-        return future.result()
+    begin_user_playwright_op()
+    try:
+        with PLAYWRIGHT_SESSION_LOCK:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(target)
+                return future.result()
+    finally:
+        end_user_playwright_op()
 
 class CredentialsPayload(BaseModel):
     username: str
