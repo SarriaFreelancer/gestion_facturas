@@ -2059,11 +2059,13 @@ class FactureService:
 
                 # --- FASE 4: EJECUCIÓN DE EVENTOS EN BARRA SUPERIOR ---
                 if execute_events:
+                    dian_events = {"030": "NO_ENCONTRADO", "032": "NO_ENCONTRADO", "033": "NO_ENCONTRADO"}
                     steps_log.append({"phase": 4, "name": "Eventos DIAN / RADIAN", "status": "RUNNING"})
                     
                     # 1. Evento: Acuse de Recibo (030) - Icono 'drafts'
                     acuse_btn = page.locator('button:has(mat-icon:has-text("drafts")), button:has-text("Acuse"), button[title*="Acuse"]').first
                     if await acuse_btn.count() > 0 and await acuse_btn.is_visible():
+                        dian_events["030"] = "EJECUTADO"
                         self.add_audit_log(
                             action_type="EVENT_030_ACUSE",
                             status="INFO",
@@ -2120,6 +2122,7 @@ class FactureService:
                     # 2. Evento: Recibo del Bien / Servicio (032) - Icono 'received' SVG -> /action/RECEIVEGOODS
                     recibo_btn = page.locator('button:has(mat-icon[svgicon="received"]), button:has(mat-icon[data-mat-icon-name="received"]), button:has-text("Recibo de Bien"), button:has-text("Recepción de Bien"), button:has-text("Recibo del bien"), button[title*="Recibo"]').first
                     if await recibo_btn.count() > 0 and await recibo_btn.is_visible():
+                        dian_events["032"] = "EJECUTADO"
                         self.add_audit_log(
                             action_type="EVENT_032_RECIBO",
                             status="INFO",
@@ -2181,6 +2184,7 @@ class FactureService:
                     # 3. Evento: Aceptación Expresa (033) - Icono 'check_circle' -> Aceptar documento
                     acept_btn = page.locator('button:has(mat-icon:has-text("check_circle")), button[mattooltip*="Aceptar" i], button[mattooltip*="Aceptaci" i], button:has-text("Aceptación"), button:has-text("Aceptación expresa")').first
                     if await acept_btn.count() > 0 and await acept_btn.is_visible():
+                        dian_events["033"] = "EJECUTADO"
                         self.add_audit_log(
                             action_type="EVENT_033_ACEPTACION",
                             status="INFO",
@@ -2215,15 +2219,24 @@ class FactureService:
                             await send_btn.click()
                             await page.wait_for_timeout(3000)
 
-                    steps_log[-1]["status"] = "SUCCESS"
-                    try:
-                        with self.repo.get_connection() as conn:
-                            with conn.cursor() as cur:
-                                cur.execute("UPDATE invoices SET dianEventsStatus = 'COMPLETADO' WHERE invoiceNumber = %s", (target_doc_number,))
-                                cur.execute("UPDATE facture_inbox_documents SET dianStatus = 'ACEPTADO' WHERE documentNumber = %s OR id = %s", (target_doc_number, f"facture-{target_doc_number}"))
-                                conn.commit()
-                    except Exception as db_e:
-                        print(f"Aviso actualizando DIAN status en DB: {db_e}")
+                    steps_log[-1]["events"] = dian_events
+                    if all(v == "EJECUTADO" for v in dian_events.values()):
+                        steps_log[-1]["status"] = "SUCCESS"
+                    elif "EJECUTADO" in dian_events.values():
+                        # Solo algunos eventos: no marcar la factura como aceptada.
+                        steps_log[-1]["status"] = "PARTIAL"
+                    else:
+                        # No apareció ningún botón de evento: no marcar la factura como aceptada.
+                        steps_log[-1]["status"] = "NO_EVENT_BUTTONS"
+                    if steps_log[-1]["status"] == "SUCCESS":
+                        try:
+                            with self.repo.get_connection() as conn:
+                                with conn.cursor() as cur:
+                                    cur.execute("UPDATE invoices SET dianEventsStatus = 'COMPLETADO' WHERE invoiceNumber = %s", (target_doc_number,))
+                                    cur.execute("UPDATE facture_inbox_documents SET dianStatus = 'ACEPTADO' WHERE documentNumber = %s OR id = %s", (target_doc_number, f"facture-{target_doc_number}"))
+                                    conn.commit()
+                        except Exception as db_e:
+                            print(f"Aviso actualizando DIAN status en DB: {db_e}")
                 else:
                     steps_log.append({"phase": 4, "name": "Eventos DIAN / RADIAN", "status": "SKIPPED_READONLY"})
 
@@ -2309,14 +2322,8 @@ class FactureService:
                     await back_btn.click()
                     await page.wait_for_timeout(3000)
                     steps_log[-1]["status"] = "SUCCESS"
-                    try:
-                        with self.repo.get_connection() as conn:
-                            with conn.cursor() as cur:
-                                cur.execute("UPDATE invoices SET dianEventsStatus = 'COMPLETADO' WHERE invoiceNumber = %s", (target_doc_number,))
-                                cur.execute("UPDATE facture_inbox_documents SET dianStatus = 'ACEPTADO' WHERE documentNumber = %s OR id = %s", (target_doc_number, f"facture-{target_doc_number}"))
-                                conn.commit()
-                    except Exception as db_e:
-                        print(f"Aviso actualizando DIAN status en DB: {db_e}")
+                    # El estado DIAN se actualiza en la FASE 4 solo cuando se ejecutan eventos;
+                    # una descarga sin eventos no debe marcar la factura como ACEPTADA.
                 else:
                     # Fallback de navegación hacia atrás
                     await page.go_back()
@@ -2336,6 +2343,7 @@ class FactureService:
                 "success": True,
                 "documentNumber": target_doc_number,
                 "steps": steps_log,
+                "dianEvents": next((st.get("events") for st in steps_log if st.get("phase") == 4 and st.get("events")), None),
                 "downloadedPdf": downloaded_file_path,
                 "completedAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             }
@@ -2555,9 +2563,10 @@ class FactureService:
                         clean_fname = f"Factura_{doc_num.replace(' ', '_').replace('/', '_')}.pdf"
                         dest_pdf_path = os.path.join(UPLOADS_DIR, clean_fname)
 
-                        # Si ya existe con tamaño válido, saltar
+                        # Si ya existe con tamaño válido, saltar (y dejarlo marcado como descargado en BD)
                         if os.path.exists(dest_pdf_path) and os.path.getsize(dest_pdf_path) > 100:
                             skipped_count += 1
+                            self._mark_pdf_downloaded(doc_num, clean_fname)
                             continue
 
                         # En Facture.co la celda de la columna Documento (índice 3) abre el visor
@@ -2578,6 +2587,7 @@ class FactureService:
                                 # Si ya existe localmente antes de hacer click
                                 if os.path.exists(dest_pdf_path) and os.path.getsize(dest_pdf_path) > 100:
                                     skipped_count += 1
+                                    self._mark_pdf_downloaded(doc_num, clean_fname)
                                     continue
 
                                 await doc_cell.click()
@@ -2675,6 +2685,29 @@ class FactureService:
             "skipped": skipped_count,
             "errors": errors[:5]
         }
+
+    def mark_dian_events_completed(self, doc_num: str) -> None:
+        """Marca la factura como aceptada cuando los tres eventos DIAN quedaron ejecutados."""
+        try:
+            with self.repo.get_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("UPDATE invoices SET dianEventsStatus = 'COMPLETADO' WHERE invoiceNumber = %s", (doc_num,))
+                    cur.execute("UPDATE facture_inbox_documents SET dianStatus = 'ACEPTADO' WHERE documentNumber = %s OR id = %s", (doc_num, f"facture-{doc_num}"))
+        except Exception as e:
+            print(f"Aviso actualizando DIAN status en DB: {e}")
+
+    def _mark_pdf_downloaded(self, doc_num: str, clean_fname: str) -> None:
+        """Marca en BD que el PDF de la factura ya está en el servidor (si aún no lo estaba)."""
+        try:
+            with self.repo.get_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        UPDATE facture_inbox_documents
+                        SET pdfDownloaded = 1, pdfPath = COALESCE(NULLIF(pdfPath, ''), %s), updatedAt = NOW()
+                        WHERE (documentNumber = %s OR id = %s) AND (pdfDownloaded = 0 OR pdfDownloaded IS NULL)
+                    """, (f"uploads/invoices/{clean_fname}", doc_num, f"facture-{doc_num}"))
+        except Exception as e:
+            print(f"[Batch] Aviso marcando PDF existente de {doc_num}: {e}")
 
     def sync_local_pdfs_with_db(self) -> Dict[str, Any]:
         """

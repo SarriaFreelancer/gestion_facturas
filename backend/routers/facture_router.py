@@ -3,7 +3,7 @@ import asyncio
 import concurrent.futures
 import os
 import re
-from fastapi import APIRouter, HTTPException, BackgroundTasks
+from fastapi import APIRouter, HTTPException, BackgroundTasks, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
@@ -15,6 +15,8 @@ from backend.services.facture_service import (
     end_user_playwright_op,
 )
 from backend.utils.storage_hierarchy import find_invoice_pdf_in_uploads
+from backend.services import dian_event_queue
+from backend.services.auto_downloader import downloader
 
 router = APIRouter(prefix="/facture", tags=["Facture.co"])
 service = FactureService()
@@ -141,9 +143,38 @@ class ApproveAiReadingPayload(BaseModel):
     documentNumber: str
 
 @router.post("/approve-ai-reading")
-def approve_ai_reading(payload: ApproveAiReadingPayload):
+def approve_ai_reading(payload: ApproveAiReadingPayload, request: Request):
     try:
-        return service.approve_ai_reading(payload.documentNumber)
+        res = service.approve_ai_reading(payload.documentNumber)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+    # Al aprobar la lectura, los eventos DIAN (030, 032, 033) quedan en cola y
+    # el proceso en segundo plano los ejecuta en Facture.co.
+    user = getattr(request.state, "user", None) or {}
+    try:
+        queue_status = dian_event_queue.enqueue(payload.documentNumber, requested_by=user.get("username"))
+        downloader.wake()
+    except Exception as qe:
+        queue_status = {"status": "ERROR_ENCOLANDO", "lastError": str(qe)}
+    if isinstance(res, dict):
+        res["dianEventsQueue"] = queue_status
+    return res
+
+@router.get("/dian-events/{document_number}")
+def get_dian_events_status(document_number: str):
+    try:
+        return dian_event_queue.get_status(document_number) or {"documentNumber": document_number, "status": "SIN_COLA"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/dian-events/{document_number}/retry")
+def retry_dian_events(document_number: str, request: Request):
+    user = getattr(request.state, "user", None) or {}
+    try:
+        st = dian_event_queue.enqueue(document_number, requested_by=user.get("username"), force=True)
+        downloader.wake()
+        return st
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -221,7 +252,6 @@ def batch_download_pdfs(payload: BatchDownloadPayload):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-from backend.services.auto_downloader import downloader
 
 @router.get("/downloader/status")
 def get_downloader_status():

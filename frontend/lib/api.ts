@@ -585,6 +585,21 @@ export const api = {
     return res.json();
   },
 
+  async getDianEventsStatus(documentNumber: string): Promise<any> {
+    const res = await authFetch(`${API_BASE_URL}/facture/dian-events/${encodeURIComponent(documentNumber)}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error('Error al consultar el estado de los eventos DIAN');
+    return res.json();
+  },
+
+  async retryDianEvents(documentNumber: string): Promise<any> {
+    const res = await authFetch(`${API_BASE_URL}/facture/dian-events/${encodeURIComponent(documentNumber)}/retry`, { method: 'POST' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Error al reintentar los eventos DIAN');
+    }
+    return res.json();
+  },
+
   async approveAiReading(documentNumber: string): Promise<any> {
     const res = await authFetch(`${API_BASE_URL}/facture/approve-ai-reading`, {
       method: 'POST',

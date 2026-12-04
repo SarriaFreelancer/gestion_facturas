@@ -128,6 +128,11 @@ def startup_db_migrations():
     except Exception as e:
         print(f"Aviso en migración v7: {e}")
     try:
+        from backend.services.dian_event_queue import ensure_table as ensure_dian_queue_table
+        ensure_dian_queue_table()
+    except Exception as e:
+        print(f"Aviso creando cola de eventos DIAN: {e}")
+    try:
         downloader.start_worker()
     except Exception as e:
         print(f"Aviso iniciando auto_downloader: {e}")
