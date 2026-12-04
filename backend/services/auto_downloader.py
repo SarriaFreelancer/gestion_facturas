@@ -284,8 +284,11 @@ class FactureAutoDownloader:
                 pending_by_folder: Dict[str, list] = {}
                 for r in pending_rows:
                     doc = r.get("documentNumber")
-                    if doc and doc not in self.not_found_until:
-                        pending_by_folder.setdefault(r.get("folderType") or "Recibidos", []).append(doc)
+                    folder = r.get("folderType") or "Recibidos"
+                    # La marca es por (factura, carpeta): si la sincronización la cambia de
+                    # carpeta, se vuelve a buscar de inmediato en la nueva.
+                    if doc and (doc, folder) not in self.not_found_until:
+                        pending_by_folder.setdefault(folder, []).append(doc)
                 pending = sum(len(v) for v in pending_by_folder.values())
 
                 target_folder = "Recibidos"
@@ -321,7 +324,7 @@ class FactureAutoDownloader:
                                 f"Detalle: {res.get('error') or (res.get('errors') or ['sin detalle'])[0]}",
                             )
                         for missing in res.get("notFound") or []:
-                            self.not_found_until[missing] = time.time() + NOT_FOUND_RETRY_HOURS * 3600
+                            self.not_found_until[(missing, target_folder)] = time.time() + NOT_FOUND_RETRY_HOURS * 3600
                         dl = res.get("downloaded", 0)
                         self.last_downloaded = dl
                         self.total_downloaded_session += dl
