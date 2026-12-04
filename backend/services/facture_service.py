@@ -2220,11 +2220,14 @@ class FactureService:
                             await page.wait_for_timeout(3000)
 
                     steps_log[-1]["events"] = dian_events
-                    if "EJECUTADO" not in dian_events.values():
+                    if all(v == "EJECUTADO" for v in dian_events.values()):
+                        steps_log[-1]["status"] = "SUCCESS"
+                    elif "EJECUTADO" in dian_events.values():
+                        # Solo algunos eventos: no marcar la factura como aceptada.
+                        steps_log[-1]["status"] = "PARTIAL"
+                    else:
                         # No apareció ningún botón de evento: no marcar la factura como aceptada.
                         steps_log[-1]["status"] = "NO_EVENT_BUTTONS"
-                    else:
-                        steps_log[-1]["status"] = "SUCCESS"
                     if steps_log[-1]["status"] == "SUCCESS":
                         try:
                             with self.repo.get_connection() as conn:
@@ -2682,6 +2685,16 @@ class FactureService:
             "skipped": skipped_count,
             "errors": errors[:5]
         }
+
+    def mark_dian_events_completed(self, doc_num: str) -> None:
+        """Marca la factura como aceptada cuando los tres eventos DIAN quedaron ejecutados."""
+        try:
+            with self.repo.get_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("UPDATE invoices SET dianEventsStatus = 'COMPLETADO' WHERE invoiceNumber = %s", (doc_num,))
+                    cur.execute("UPDATE facture_inbox_documents SET dianStatus = 'ACEPTADO' WHERE documentNumber = %s OR id = %s", (doc_num, f"facture-{doc_num}"))
+        except Exception as e:
+            print(f"Aviso actualizando DIAN status en DB: {e}")
 
     def _mark_pdf_downloaded(self, doc_num: str, clean_fname: str) -> None:
         """Marca en BD que el PDF de la factura ya está en el servidor (si aún no lo estaba)."""

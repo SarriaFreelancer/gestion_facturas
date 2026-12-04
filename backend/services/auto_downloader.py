@@ -86,9 +86,17 @@ class FactureAutoDownloader:
                 except RuntimeError:
                     pass
 
-            events = res.get("dianEvents") or {}
-            if res.get("success") and "EJECUTADO" in events.values():
+            # Unir con lo ejecutado en intentos anteriores: un evento cuenta si se ejecutó en cualquier intento.
+            prev = (dian_event_queue.get_status(doc_num) or {}).get("events") or {}
+            new_events = res.get("dianEvents") or {}
+            events = {
+                code: ("EJECUTADO" if "EJECUTADO" in (prev.get(code), new_events.get(code)) else (new_events.get(code) or prev.get(code) or "NO_ENCONTRADO"))
+                for code in dian_event_queue.EVENT_CODES
+            }
+            missing = [code for code in dian_event_queue.EVENT_CODES if events[code] != "EJECUTADO"]
+            if res.get("success") and not missing:
                 dian_event_queue.mark_done(doc_num, events)
+                self.service.mark_dian_events_completed(doc_num)
                 self.service.add_audit_log(
                     action_type="DIAN_QUEUE_DONE",
                     status="SUCCESS",
@@ -97,8 +105,8 @@ class FactureAutoDownloader:
                 )
             else:
                 if res.get("success"):
-                    err = ("No se encontró ningún botón de evento en Facture.co. "
-                           "Puede que los eventos ya estén registrados; revísalo en el portal.")
+                    err = (f"No se encontró en Facture.co el botón de: {', '.join(missing)}. "
+                           "Puede que ese evento ya esté registrado; revísalo en el portal.")
                 else:
                     err = res.get("error") or "Error desconocido ejecutando los eventos."
                 new_status = dian_event_queue.mark_failed(doc_num, err, events)

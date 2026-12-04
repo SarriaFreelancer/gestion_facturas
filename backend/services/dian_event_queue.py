@@ -11,6 +11,7 @@ from typing import Any, Dict, Optional
 
 from backend.repositories.base_repository import BaseRepository
 
+EVENT_CODES = ("030", "032", "033")
 MAX_ATTEMPTS = 3
 RETRY_DELAY_MINUTES = 5  # espera = intento * 5 min
 
