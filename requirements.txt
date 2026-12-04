@@ -2,6 +2,8 @@
 #   .venv\Scripts\python.exe -m pip install -r requirements.txt
 #   .venv\Scripts\python.exe -m playwright install chromium
 fastapi
+# opentelemetry-api 1.46 rompe la telemetria de fastapi 0.165 (TypeError get_logger)
+opentelemetry-api<1.46
 uvicorn[standard]
 python-multipart
 pymysql
