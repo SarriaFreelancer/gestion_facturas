@@ -2174,30 +2174,42 @@ class FactureService:
                             await confirm_btn.click()
                             await page.wait_for_timeout(3000)
 
-                    # 3. Evento: Aceptación Expresa (033) - Icono 'check_circle'
-                    acept_btn = page.locator('button:has(mat-icon:has-text("check_circle")), button:has-text("Aceptación"), button:has-text("Aceptación expresa"), button[title*="Aceptación"]').first
+                    # 3. Evento: Aceptación Expresa (033) - Icono 'check_circle' -> Aceptar documento (NO tocar botón de Reclamar/cancel)
+                    acept_btn = page.locator('button:has(mat-icon:has-text("check_circle")), button[mattooltip*="Aceptar" i]:not(.mat-mdc-snack-bar-action), button[title*="Aceptación" i], button[title*="Aceptar" i]').first
                     if await acept_btn.count() > 0 and await acept_btn.is_visible():
+                        self.add_audit_log(
+                            action_type="EVENT_033_ACEPTACION",
+                            status="INFO",
+                            message=f"Ejecutando Aceptación Expresa (033) para documento {target_doc_number}...",
+                            doc_number=target_doc_number
+                        )
                         await acept_btn.click()
-                        await page.wait_for_timeout(2000)
+                        await page.wait_for_timeout(2500)
+                        if await page.locator('h2:has-text("Aceptar documento"), mat-form-field:has(mat-label:has-text("Motivo"))').count() == 0:
+                            await acept_btn.dblclick()
+                            await page.wait_for_timeout(2500)
 
-                        # Rellenar los 3 campos de responsable (Nombre, Apellido, Cédula) si aparecen
-                        name_input = page.locator('input[formcontrolname="nombre"], input[formcontrolname="name"], input[placeholder*="Nombre"]').first
-                        if await name_input.count() > 0 and await name_input.is_visible():
-                            await name_input.fill(resp_name)
+                        # 3.1 Desplegar Motivo* y escoger "Aceptación"
+                        motive_acep_select = page.locator('mat-form-field:has(mat-label:has-text("Motivo")) mat-select, mat-select[formcontrolname="motive"]').first
+                        if await motive_acep_select.count() > 0 and await motive_acep_select.is_visible():
+                            await motive_acep_select.click()
+                            await page.wait_for_timeout(1000)
+                            acep_option = page.locator('mat-option:has-text("Aceptación"), .mat-mdc-option:has-text("Aceptación"), [role="option"]:has-text("Aceptación")').first
+                            if await acep_option.count() > 0 and await acep_option.is_visible():
+                                await acep_option.click()
+                                await page.wait_for_timeout(800)
 
-                        last_input = page.locator('input[formcontrolname="apellido"], input[formcontrolname="lastname"], input[formcontrolname="lastName"], input[placeholder*="Apellido"]').first
-                        if await last_input.count() > 0 and await last_input.is_visible():
-                            await last_input.fill(resp_last)
-
-                        id_input = page.locator('input[formcontrolname="cedula"], input[formcontrolname="documento"], input[formcontrolname="idNumber"], input[formcontrolname="identificacion"], input[placeholder*="Cédula"], input[placeholder*="Documento"]').first
-                        if await id_input.count() > 0 and await id_input.is_visible():
-                            await id_input.fill(resp_id)
-
-                        # Confirmar aceptación
-                        send_btn = page.locator('mat-dialog-container button:has-text("Enviar"), mat-dialog-container button:has-text("Aceptar"), mat-dialog-container button:has-text("Confirmar")').first
-                        if await send_btn.count() > 0:
-                            await send_btn.click()
+                        # 3.2 Click en botón Guardar (icono floppy disk abajo a la derecha)
+                        save_acep_btn = page.locator('button:has(mat-icon:has-text("save")), button[mattooltip*="Guardar" i], button:has-text("Guardar")').first
+                        if await save_acep_btn.count() > 0 and await save_acep_btn.is_visible():
+                            await save_acep_btn.click()
                             await page.wait_for_timeout(4000)
+
+                        # Confirmar modal si aparece después de Guardar
+                        post_acep_confirm = page.locator('mat-dialog-container button:has-text("Aceptar"), mat-dialog-container button:has-text("Confirmar"), mat-dialog-container button:has-text("Sí")').first
+                        if await post_acep_confirm.count() > 0 and await post_acep_confirm.is_visible():
+                            await post_acep_confirm.click()
+                            await page.wait_for_timeout(3000)
 
                     steps_log[-1]["status"] = "SUCCESS"
                     try:
