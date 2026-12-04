@@ -869,8 +869,32 @@ class AreaRejectPayload(BaseModel):
     rejectorName: Optional[str] = "Jefe de Área"
     reason: Optional[str] = ""
 
+def _area_approver_areas(request: Request) -> Optional[List[str]]:
+    """Si quien llama es aprobador_area, devuelve sus áreas autorizadas según la BD
+    (no según la petición). Para cualquier otro rol devuelve None."""
+    user = getattr(request.state, "user", None) or {}
+    if (user.get("role") or "") != "aprobador_area":
+        return None
+    db_user = repo.fetch_user_by_id(user.get("sub")) or {}
+    return [str(a) for a in (db_user.get("authorizedAreas") or []) if str(a).strip()]
+
+def _restrict_ids_to_approver(request: Request, invoice_ids: List[str]) -> List[str]:
+    """Un aprobador_area solo puede aprobar o rechazar facturas de sus áreas."""
+    areas = _area_approver_areas(request)
+    if areas is None:
+        return invoice_ids
+    visible = repo.fetch_invoices_for_area_approval(
+        status="Todos", user_role="aprobador_area", authorized_areas=areas
+    )
+    allowed = {str(r.get("id")) for r in visible}
+    blocked = [i for i in invoice_ids if str(i) not in allowed]
+    if blocked:
+        raise HTTPException(status_code=403, detail="No tiene permiso sobre algunas de las facturas seleccionadas.")
+    return invoice_ids
+
 @router.get("/invoices/area-approval")
 def get_invoices_for_area_approval(
+    request: Request,
     area: Optional[str] = None, 
     status: Optional[str] = "Pendiente",
     userRole: Optional[str] = None,
@@ -878,6 +902,12 @@ def get_invoices_for_area_approval(
 ):
     try:
         auth_areas_list = []
+        approver_areas = _area_approver_areas(request)
+        if approver_areas is not None:
+            # El alcance del aprobador sale de la BD, no de los parámetros de la URL.
+            userRole = "aprobador_area"
+            authorizedAreas = None
+            auth_areas_list = approver_areas
         if authorizedAreas:
             try:
                 parsed = json.loads(authorizedAreas)
@@ -910,16 +940,22 @@ def update_dian_events_status_endpoint(payload: DianEventsPayload):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/invoices/area-approval/approve")
-def approve_invoices_area_endpoint(payload: AreaApprovePayload):
+def approve_invoices_area_endpoint(payload: AreaApprovePayload, request: Request):
     try:
-        return repo.approve_invoices_by_area(payload.invoiceIds, payload.approverName or "Jefe de Área")
+        ids = _restrict_ids_to_approver(request, payload.invoiceIds)
+        return repo.approve_invoices_by_area(ids, payload.approverName or "Jefe de Área")
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/invoices/area-approval/reject")
-def reject_invoices_area_endpoint(payload: AreaRejectPayload):
+def reject_invoices_area_endpoint(payload: AreaRejectPayload, request: Request):
     try:
-        return repo.reject_invoices_by_area(payload.invoiceIds, payload.rejectorName or "Jefe de Área", payload.reason or "")
+        ids = _restrict_ids_to_approver(request, payload.invoiceIds)
+        return repo.reject_invoices_by_area(ids, payload.rejectorName or "Jefe de Área", payload.reason or "")
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
