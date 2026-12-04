@@ -108,6 +108,21 @@ try {
                         & $PythonExe -m pip install -r (Join-Path $RepoDir "requirements.txt") 2>&1 | Out-File -FilePath (Join-Path $LogDir "pip_install.log") -Encoding UTF8
                     }
 
+                    # Si cambió el código del frontend, recompilarlo: "next start" sirve la
+                    # compilación de .next, y sin recompilar seguiría mostrando la versión anterior.
+                    if ($changedFiles -match "^frontend/") {
+                        Write-Log "Detectados cambios en el frontend. Recompilando (npm run build)..."
+                        Push-Location $FrontendDir
+                        & $NpmCmd run build 2>&1 | Out-File -FilePath (Join-Path $LogDir "npm_build.log") -Encoding UTF8
+                        $buildExit = $LASTEXITCODE
+                        Pop-Location
+                        if ($buildExit -eq 0) {
+                            Write-Log "Frontend recompilado correctamente."
+                        } else {
+                            Write-Log "AVISO: Falló la compilación del frontend (ver npm_build.log)."
+                        }
+                    }
+
                     # Reiniciar servicios para cargar los nuevos cambios
                     Stop-PortProcess -Port 8000 -ServiceName "Backend FastAPI"
                     Stop-PortProcess -Port 3000 -ServiceName "Frontend Next.js"
