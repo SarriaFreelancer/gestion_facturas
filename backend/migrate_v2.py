@@ -1,7 +1,8 @@
+from backend.config.settings import DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME
 import pymysql
 
 def run_migration():
-    conn = pymysql.connect(host='localhost', user='root', password='root', database='GESTION_FACTURAS', autocommit=True)
+    conn = pymysql.connect(host=DB_HOST, port=DB_PORT, user=DB_USER, password=DB_PASSWORD, database=DB_NAME, autocommit=True)
     cur = conn.cursor()
 
     # 1. Crear tabla inventory_movements

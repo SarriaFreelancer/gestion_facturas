@@ -34,7 +34,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { User, CompanyArea } from '../app/types';
-import { api, API_BASE_URL } from '../lib/api';
+import { api, API_BASE_URL, withAuthToken } from '../lib/api';
 import { notifySuccess, notifyError, notifyWarning, notifyInfo } from '../lib/alerts';
 
 interface FactureModuleProps {
@@ -54,7 +54,7 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
   const [documents, setDocuments] = useState<any[]>([]);
   const [logs, setLogs] = useState<any[]>([]);
   const [statusInfo, setStatusInfo] = useState<any>({
-    username: 'TicsEnriko',
+    username: '',
     nit: '890330035',
     companyName: 'ALIMENTOS ENRIKO S.A.S',
     recibidosCount: 2150,
@@ -1108,7 +1108,7 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
               </label>
               <input
                 type="text"
-                defaultValue={statusInfo.username || 'TicsEnriko'}
+                defaultValue={statusInfo.username || ''}
                 readOnly
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 font-mono font-bold"
               />
@@ -1180,7 +1180,7 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
 
               <div className="flex items-center gap-2">
                 <a
-                  href={`${API_BASE_URL}/facture/pdf/${encodeURIComponent(targetDocNumber)}`}
+                  href={withAuthToken(`${API_BASE_URL}/facture/pdf/${encodeURIComponent(targetDocNumber)}`)}
                   download={`Factura_${targetDocNumber}.pdf`}
                   className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-extrabold text-[11px] hidden sm:flex items-center gap-1.5 shadow-sm transition-all"
                   title="Descargar archivo PDF"
@@ -1300,7 +1300,7 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
                       </button>
 
                       <a
-                        href={`${API_BASE_URL}/facture/pdf/${encodeURIComponent(targetDocNumber)}`}
+                        href={withAuthToken(`${API_BASE_URL}/facture/pdf/${encodeURIComponent(targetDocNumber)}`)}
                         download={`Factura_${targetDocNumber}.pdf`}
                         className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-extrabold text-[11px] flex items-center gap-1.5 shadow-md shadow-red-600/20 transition-all cursor-pointer"
                         title="Descargar PDF de la factura"
@@ -1312,7 +1312,7 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          const printWin = window.open(`${API_BASE_URL}/facture/pdf/${encodeURIComponent(targetDocNumber)}`, '_blank');
+                          const printWin = window.open(withAuthToken(`${API_BASE_URL}/facture/pdf/${encodeURIComponent(targetDocNumber)}`), '_blank');
                           if (printWin) {
                             printWin.focus();
                             printWin.print();
@@ -1326,7 +1326,7 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
                       </button>
 
                       <a
-                        href={`${API_BASE_URL}/facture/pdf/${encodeURIComponent(targetDocNumber)}`}
+                        href={withAuthToken(`${API_BASE_URL}/facture/pdf/${encodeURIComponent(targetDocNumber)}`)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="p-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 transition-all cursor-pointer"
@@ -1377,7 +1377,7 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
                           <span>Descargar PDF ahora con Playwright</span>
                         </button>
                         <a
-                          href={`${API_BASE_URL}/facture/pdf/${encodeURIComponent(targetDocNumber)}`}
+                          href={withAuthToken(`${API_BASE_URL}/facture/pdf/${encodeURIComponent(targetDocNumber)}`)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="px-4 py-2.5 rounded-xl bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 text-slate-700 dark:text-zinc-300 font-bold text-xs flex items-center gap-1.5"
@@ -1390,7 +1390,7 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
                   ) : (
                     <div className="w-full h-[380px] sm:h-[500px] lg:h-[580px] rounded-2xl border border-slate-200 dark:border-zinc-800 overflow-hidden bg-slate-900 shadow-inner relative flex flex-col items-center justify-center">
                       <iframe
-                        src={`${API_BASE_URL}/facture/pdf/${encodeURIComponent(targetDocNumber)}#toolbar=1&navpanes=0`}
+                        src={withAuthToken(`${API_BASE_URL}/facture/pdf/${encodeURIComponent(targetDocNumber)}#toolbar=1&navpanes=0`)}
                         className="w-full h-full rounded-2xl border-0"
                         title={`Visor PDF Factura ${targetDocNumber}`}
                       />
@@ -1984,7 +1984,7 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
                           Ejecutar Eventos RADIAN / DIAN en Barra Superior
                         </span>
                         <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 block">
-                          Acuse (030) ➔ Recibo de Bien/Servicio (032) ➔ Aceptación Expresa (033) con Nombre ({statusInfo.responsibleName || 'DAVID'}), Apellido ({statusInfo.responsibleLastName || 'SARRIA'}) y Cédula ({statusInfo.responsibleIdNumber || '1144078413'}).
+                          Acuse (030) ➔ Recibo de Bien/Servicio (032) ➔ Aceptación Expresa (033) con Nombre ({statusInfo.responsibleName || '(sin configurar)'}), Apellido ({statusInfo.responsibleLastName || '(sin configurar)'}) y Cédula ({statusInfo.responsibleIdNumber || '(sin configurar)'}).
                         </span>
                       </div>
                     </label>

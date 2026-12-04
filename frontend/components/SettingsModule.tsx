@@ -71,13 +71,13 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ onSettingsUpdate
   const [defaultClientNit, setDefaultClientNit] = useState('890330035');
 
   // Facture.co State
-  const [factureUsername, setFactureUsername] = useState('TicsEnriko');
+  const [factureUsername, setFactureUsername] = useState('');
   const [facturePassword, setFacturePassword] = useState('');
   const [factureNit, setFactureNit] = useState('890330035');
   const [factureCompany, setFactureCompany] = useState('ALIMENTOS ENRIKO S.A.S');
-  const [responsibleName, setResponsibleName] = useState('DAVID');
-  const [responsibleLastName, setResponsibleLastName] = useState('SARRIA');
-  const [responsibleIdNumber, setResponsibleIdNumber] = useState('1144078413');
+  const [responsibleName, setResponsibleName] = useState('');
+  const [responsibleLastName, setResponsibleLastName] = useState('');
+  const [responsibleIdNumber, setResponsibleIdNumber] = useState('');
   const [factureLastSync, setFactureLastSync] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
@@ -249,7 +249,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({ onSettingsUpdate
       setSavingFacture(true);
       await api.updateFactureCredentials({
         username: factureUsername.trim(),
-        password: facturePassword.trim() || 'Septiembre2026*',
+        password: facturePassword.trim(),
         nit: factureNit.trim(),
         companyName: factureCompany.trim(),
         responsibleName: responsibleName.trim(),

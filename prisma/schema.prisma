@@ -4,7 +4,7 @@ generator client {
 
 datasource db {
   provider = "mysql"
-  url      = "mysql://root:root@localhost:3306/GESTION_FACTURAS"
+  url      = env("DATABASE_URL")
 }
 
 model Supplier {

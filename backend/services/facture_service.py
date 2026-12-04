@@ -27,6 +27,10 @@ def has_active_user_playwright_op() -> bool:
 from datetime import datetime
 from playwright.async_api import async_playwright
 from backend.repositories.mysql_repository import MySQLRepository
+from backend.config.settings import (
+    FACTURE_USERNAME, FACTURE_PASSWORD, FACTURE_NIT, FACTURE_COMPANY_NAME,
+    FACTURE_RESPONSIBLE_NAME, FACTURE_RESPONSIBLE_LAST_NAME, FACTURE_RESPONSIBLE_ID,
+)
 from backend.services.invoice_ai_service import InvoiceAIService
 from backend.utils.storage_hierarchy import ensure_invoice_target_dir, find_invoice_pdf_in_uploads
 
@@ -70,13 +74,13 @@ class FactureService:
                 if not row:
                     return {
                         "id": "default",
-                        "username": "TicsEnriko",
-                        "password": "Septiembre2026*",
-                        "nit": "890330035",
-                        "companyName": "ALIMENTOS ENRIKO S.A.S",
-                        "responsibleName": "David",
-                        "responsibleLastName": "Sarria",
-                        "responsibleIdNumber": "1144000000",
+                        "username": FACTURE_USERNAME,
+                        "password": FACTURE_PASSWORD,
+                        "nit": FACTURE_NIT,
+                        "companyName": FACTURE_COMPANY_NAME,
+                        "responsibleName": FACTURE_RESPONSIBLE_NAME,
+                        "responsibleLastName": FACTURE_RESPONSIBLE_LAST_NAME,
+                        "responsibleIdNumber": FACTURE_RESPONSIBLE_ID,
                         "recibidosCount": 2148,
                         "contadoCount": 458,
                         "lastSyncAt": datetime.now()
@@ -87,7 +91,7 @@ class FactureService:
         current = self.get_credentials()
         new_pass = data.get("password", "").strip()
         if not new_pass or new_pass.startswith("••••"):
-            password_to_save = current.get("password") or "Septiembre2026*"
+            password_to_save = current.get("password") or FACTURE_PASSWORD
         else:
             password_to_save = new_pass
 
@@ -109,12 +113,12 @@ class FactureService:
                         responsibleIdNumber = VALUES(responsibleIdNumber),
                         autoSync = VALUES(autoSync);
                 """, (
-                    data.get("username", "TicsEnriko").strip(),
+                    (data.get("username") or FACTURE_USERNAME).strip(),
                     password_to_save,
-                    data.get("nit", "890330035").strip(),
-                    data.get("companyName", "ALIMENTOS ENRIKO S.A.S").strip(),
-                    data.get("responsibleName", "David").strip(),
-                    data.get("responsibleLastName", "Sarria").strip(),
+                    (data.get("nit") or FACTURE_NIT).strip(),
+                    (data.get("companyName") or FACTURE_COMPANY_NAME).strip(),
+                    (data.get("responsibleName") or FACTURE_RESPONSIBLE_NAME).strip(),
+                    (data.get("responsibleLastName") or FACTURE_RESPONSIBLE_LAST_NAME).strip(),
                     data.get("responsibleIdNumber", "").strip(),
                     int(data.get("autoSync", 0) or 0)
                 ))
@@ -230,9 +234,9 @@ class FactureService:
             with conn.cursor() as cur:
                 cur.execute("UPDATE facture_credentials SET isSyncing = 1 WHERE id = 'default'")
 
-        username = creds.get("username") or "TicsEnriko"
-        password = creds.get("password") or "Septiembre2026*"
-        nit = creds.get("nit") or "890330035"
+        username = creds.get("username") or FACTURE_USERNAME
+        password = creds.get("password") or FACTURE_PASSWORD
+        nit = creds.get("nit") or FACTURE_NIT
 
         recibidos_credito_count = 0
         procesados_credito_count = 0
@@ -1446,9 +1450,9 @@ class FactureService:
         pdf_already_on_disk = os.path.exists(dest_pdf_path) and os.path.getsize(dest_pdf_path) > 100
         if not pdf_already_on_disk or force_download:
             creds = self.get_credentials()
-            username = creds.get("username") or "TicsEnriko"
-            password = creds.get("password") or "Septiembre2026*"
-            nit = creds.get("nit") or "890330035"
+            username = creds.get("username") or FACTURE_USERNAME
+            password = creds.get("password") or FACTURE_PASSWORD
+            nit = creds.get("nit") or FACTURE_NIT
 
             try:
                 async with async_playwright() as p:
@@ -1786,9 +1790,9 @@ class FactureService:
             await page.reload(wait_until="domcontentloaded", timeout=25000)
             await self._ensure_logged_in(
                 page,
-                creds.get("username") or "TicsEnriko",
-                creds.get("password") or "Septiembre2026*",
-                creds.get("nit") or "890330035"
+                creds.get("username") or FACTURE_USERNAME,
+                creds.get("password") or FACTURE_PASSWORD,
+                creds.get("nit") or FACTURE_NIT
             )
             docs_menu = page.locator('text="Documentos"').first
             await docs_menu.wait_for(state="visible", timeout=15000)
@@ -1932,13 +1936,13 @@ class FactureService:
         - FASE 6: Retorno Seguro a Recibidos mediante botón de flecha atrás.
         """
         creds = self.get_credentials()
-        username = creds.get("username") or "TicsEnriko"
-        password = creds.get("password") or "Septiembre2026*"
-        nit = creds.get("nit") or "890330035"
+        username = creds.get("username") or FACTURE_USERNAME
+        password = creds.get("password") or FACTURE_PASSWORD
+        nit = creds.get("nit") or FACTURE_NIT
 
-        resp_name = (override_responsible or {}).get("name") or creds.get("responsibleName") or "DAVID"
-        resp_last = (override_responsible or {}).get("lastName") or creds.get("responsibleLastName") or "SARRIA"
-        resp_id = (override_responsible or {}).get("idNumber") or creds.get("responsibleIdNumber") or "1144078413"
+        resp_name = (override_responsible or {}).get("name") or creds.get("responsibleName") or FACTURE_RESPONSIBLE_NAME
+        resp_last = (override_responsible or {}).get("lastName") or creds.get("responsibleLastName") or FACTURE_RESPONSIBLE_LAST_NAME
+        resp_id = (override_responsible or {}).get("idNumber") or creds.get("responsibleIdNumber") or FACTURE_RESPONSIBLE_ID
 
         steps_log = []
         downloaded_file_path = None
@@ -2365,9 +2369,9 @@ class FactureService:
             return dest_pdf_path
 
         creds = self.get_credentials()
-        username = creds.get("username") or "TicsEnriko"
-        password = creds.get("password") or "Septiembre2026*"
-        nit = creds.get("nit") or "890330035"
+        username = creds.get("username") or FACTURE_USERNAME
+        password = creds.get("password") or FACTURE_PASSWORD
+        nit = creds.get("nit") or FACTURE_NIT
 
         try:
             async with async_playwright() as p:
@@ -2471,9 +2475,9 @@ class FactureService:
         Ingresa a cada factura pendiente en la bandeja de Facture, pulsa el botón de descarga y almacena el PDF en local.
         """
         creds = self.get_credentials()
-        username = creds.get("username") or "TicsEnriko"
-        password = creds.get("password") or "Septiembre2026*"
-        nit = creds.get("nit") or "890330035"
+        username = creds.get("username") or FACTURE_USERNAME
+        password = creds.get("password") or FACTURE_PASSWORD
+        nit = creds.get("nit") or FACTURE_NIT
 
         downloaded_count = 0
         skipped_count = 0

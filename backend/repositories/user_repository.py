@@ -133,16 +133,6 @@ class UserRepositoryMixin(BaseRepository):
                 stored_hash = user.get("password") or ""
                 is_valid = verify_password(password, stored_hash)
                 
-                # Respaldo para cuentas de demostración / pruebas
-                if not is_valid:
-                    uname = (user.get("username") or "").lower()
-                    if uname == "superadmin" and password in ["admin", "admin123", "superadmin123", "123456"]:
-                        is_valid = True
-                    elif uname.startswith("admin.") and password in ["123456", "admin123", "admin"]:
-                        is_valid = True
-                    elif uname.startswith("proveedor.") and password in ["123456", "admin123", "admin"]:
-                        is_valid = True
-
                 if not is_valid:
                     return None
                 
@@ -175,10 +165,12 @@ class UserRepositoryMixin(BaseRepository):
                         raise ValueError(f"El correo electrónico '{email}' ya está asociado a otra cuenta.")
                 
                 user_id = f"usr-{int(time.time() * 1000)}"
-                raw_pwd = data.get("password") or "123456"
+                raw_pwd = data.get("password") or ""
+                if len(raw_pwd) < 8:
+                    raise ValueError("La contraseña debe tener al menos 8 caracteres.")
                 hashed_pwd = hash_password(raw_pwd)
                 name = data.get("name", "").strip() or username
-                role = data.get("role") or "admin"
+                role = data.get("role") or "supplier"
                 area = data.get("area") or "Tecnología (TI)"
                 status = "Activo"
                 
