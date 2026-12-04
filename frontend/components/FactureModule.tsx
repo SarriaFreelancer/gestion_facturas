@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { 
   Inbox, 
   RefreshCw, 
@@ -399,12 +399,36 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
     return () => clearInterval(timer);
   }, [folderFilter]);
 
+  // Cuando la sincronización automática trae facturas nuevas, refrescar la bandeja sin recargar la página.
+  const lastSeenSyncRef = useRef<string | null>(null);
+  useEffect(() => {
+    const syncedAt = downloaderStatus?.lastSyncAt || null;
+    if (!syncedAt) return;
+    if (lastSeenSyncRef.current === null) {
+      lastSeenSyncRef.current = syncedAt;
+      return;
+    }
+    if (lastSeenSyncRef.current === syncedAt) return;
+    lastSeenSyncRef.current = syncedAt;
+    Promise.all([
+      api.getFactureStatus().catch(() => null),
+      api.getFactureInbox(folderFilter, searchTerm).catch(() => null),
+    ]).then(([status, docs]) => {
+      if (status) setStatusInfo(status);
+      if (docs) setDocuments(docs);
+    });
+  }, [downloaderStatus?.lastSyncAt, folderFilter, searchTerm]);
+
   // Sincronización en vivo con Facture.co
   const handleLiveSync = async () => {
     try {
       setSyncing(true);
       notifyInfo('Sincronizando Facture.co', 'Conectando con la plataforma y extrayendo documentos...');
       const res = await api.syncFactureInbox();
+      if (res?.alreadyRunning) {
+        notifyInfo('Sincronización en curso', 'Ya se están trayendo las facturas de Facture.co en segundo plano. La bandeja se actualizará sola al terminar.');
+        return;
+      }
       
       // Auto-vincular recurrentes de los últimos 2 meses
       const matchRes = await api.autoMatchRecurrentInvoices().catch(() => null);

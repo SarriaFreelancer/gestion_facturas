@@ -39,7 +39,7 @@ npm run build
 | `FACTURE_USERNAME`, `FACTURE_PASSWORD`, `FACTURE_NIT` | Acceso a Facture.co (también se pueden guardar desde Configuración) |
 | `FACTURE_RESPONSIBLE_NAME`, `FACTURE_RESPONSIBLE_LAST_NAME`, `FACTURE_RESPONSIBLE_ID` | Responsable que firma los eventos DIAN |
 | `GEMINI_API_KEY` | Lectura de facturas con IA |
-| `FACTURE_SYNC_MINUTES` | Cada cuántos minutos se traen facturas nuevas (15) |
+| `FACTURE_SYNC_MINUTES`, `FACTURE_FULL_SYNC_MINUTES` | Cada cuántos minutos se revisan las facturas más recientes (5) y la bandeja completa (60) |
 | `FACTURE_ALERT_EMAIL`, `FACTURE_ALERT_HOURS` | Correos que reciben avisos si la automatización falla |
 | `FACTURE_HOST_RULES`, `FACTURE_IGNORE_CERT_ERRORS` | Solo para redes con problemas de DNS o proxy (normalmente vacías) |
 
@@ -72,7 +72,7 @@ Para desarrollo: `--reload` en el backend y `npm run dev` en el frontend.
 Mientras el backend esté corriendo, un hilo (`backend/services/auto_downloader.py`):
 
 1. Ejecuta los eventos DIAN 030 → 032 → 033 de las facturas cuya lectura se aprobó (cola `facture_event_queue`, hasta 3 intentos).
-2. Trae facturas nuevas de Facture.co cada `FACTURE_SYNC_MINUTES`.
+2. Revisa las primeras páginas de Facture.co cada `FACTURE_SYNC_MINUTES` (5) y la bandeja completa cada `FACTURE_FULL_SYNC_MINUTES` (60).
 3. Descarga los PDF pendientes (solo descarga, sin eventos).
 4. Pre-lee con IA las facturas descargadas.
 

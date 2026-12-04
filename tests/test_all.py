@@ -7,7 +7,7 @@ import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 UNIT = ["check_permissions.py", "check_auth.py"]
-DB = ["check_queue.py", "check_worker.py", "check_users.py", "check_ops.py", "check_area_scope.py"]
+DB = ["check_queue.py", "check_worker.py", "check_users.py", "check_ops.py", "check_area_scope.py", "check_sync_schedule.py"]
 
 
 @pytest.mark.parametrize("script", UNIT + (DB if os.getenv("TEST_DB_NAME") else []))

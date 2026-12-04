@@ -13,8 +13,14 @@ from backend.services.facture_service import (
 from backend.services import dian_event_queue
 from backend.services import ops_alerts
 
-# Cada cuántos minutos se sincroniza la bandeja de Facture.co para traer facturas nuevas.
-SYNC_INTERVAL_MINUTES = max(5, int(os.getenv("FACTURE_SYNC_MINUTES", "15") or 15))
+# Cada cuántos minutos se revisan las primeras páginas de Facture.co (facturas más recientes).
+SYNC_INTERVAL_MINUTES = max(2, int(os.getenv("FACTURE_SYNC_MINUTES", "5") or 5))
+# Cada cuántos minutos se recorre la bandeja completa (cambios de carpeta, facturas antiguas).
+FULL_SYNC_INTERVAL_MINUTES = max(SYNC_INTERVAL_MINUTES, int(os.getenv("FACTURE_FULL_SYNC_MINUTES", "60") or 60))
+# Páginas por carpeta que lee la sincronización rápida.
+QUICK_SYNC_PAGES = max(1, int(os.getenv("FACTURE_QUICK_SYNC_PAGES", "3") or 3))
+# Facturas que no aparecen en Facture.co al intentar descargarlas se reintentan tras estas horas.
+NOT_FOUND_RETRY_HOURS = 6
 
 class FactureAutoDownloader:
     """
@@ -40,6 +46,8 @@ class FactureAutoDownloader:
             cls._instance.stop_event = threading.Event()
             cls._instance.wake_event = threading.Event()
             cls._instance.last_sync_ts = 0.0
+            cls._instance.last_full_sync_ts = 0.0
+            cls._instance.not_found_until = {}
             cls._instance.last_sync_at = None
         return cls._instance
 
@@ -136,15 +144,23 @@ class FactureAutoDownloader:
         return processed
 
     def _sync_inbox_if_due(self) -> None:
-        """Sincroniza la bandeja de Facture.co cada SYNC_INTERVAL_MINUTES."""
-        if time.time() - self.last_sync_ts < SYNC_INTERVAL_MINUTES * 60:
+        """
+        Cada SYNC_INTERVAL_MINUTES lee las primeras páginas de Facture.co (lo más reciente) y
+        cada FULL_SYNC_INTERVAL_MINUTES recorre la bandeja completa.
+        """
+        now = time.time()
+        if now - self.last_sync_ts < SYNC_INTERVAL_MINUTES * 60:
             return
+        full = now - self.last_full_sync_ts >= FULL_SYNC_INTERVAL_MINUTES * 60
         if has_active_user_playwright_op() or not PLAYWRIGHT_SESSION_LOCK.acquire(blocking=False):
             return
         self.last_status = "Sincronizando bandeja de Facture.co para traer facturas nuevas..."
         ok, detail = False, ""
         try:
-            res = self._run_async(self.service.live_sync_inbox) or {}
+            res = self._run_async(
+                self.service.live_sync_inbox,
+                max_pages_per_folder=None if full else QUICK_SYNC_PAGES,
+            ) or {}
             ok = bool(res.get("success", True)) or bool(res.get("alreadyRunning"))
             detail = str(res.get("error") or res.get("message") or "")
             self.last_sync_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -153,6 +169,8 @@ class FactureAutoDownloader:
             print(f"[AutoDownloader] Error sincronizando bandeja: {e}")
         finally:
             self.last_sync_ts = time.time()
+            if full:
+                self.last_full_sync_ts = self.last_sync_ts
             try:
                 PLAYWRIGHT_SESSION_LOCK.release()
             except RuntimeError:
@@ -252,23 +270,32 @@ class FactureAutoDownloader:
                     self._sync_inbox_if_due()
 
                 # Comprobar si hay facturas pendientes de descarga por carpeta
+                # (se omiten por unas horas las que Facture.co no mostró en el último intento)
                 with self.service.repo.get_connection() as conn:
                     with conn.cursor() as cur:
                         cur.execute("""
-                            SELECT folderType, COUNT(*) as cnt 
-                            FROM facture_inbox_documents 
-                            WHERE pdfDownloaded = 0 
-                            GROUP BY folderType 
-                            ORDER BY cnt DESC
+                            SELECT documentNumber, folderType
+                            FROM facture_inbox_documents
+                            WHERE pdfDownloaded = 0
                         """)
-                        pending_folders = cur.fetchall()
-                        cur.execute("SELECT COUNT(*) as pending FROM facture_inbox_documents WHERE pdfDownloaded = 0")
-                        row = cur.fetchone()
-                        pending = int(row["pending"] if row else 0)
+                        pending_rows = cur.fetchall()
+                now_ts = time.time()
+                self.not_found_until = {d: t for d, t in self.not_found_until.items() if t > now_ts}
+                pending_by_folder: Dict[str, list] = {}
+                for r in pending_rows:
+                    doc = r.get("documentNumber")
+                    folder = r.get("folderType") or "Recibidos"
+                    # La marca es por (factura, carpeta): si la sincronización la cambia de
+                    # carpeta, se vuelve a buscar de inmediato en la nueva.
+                    if doc and (doc, folder) not in self.not_found_until:
+                        pending_by_folder.setdefault(folder, []).append(doc)
+                pending = sum(len(v) for v in pending_by_folder.values())
 
                 target_folder = "Recibidos"
-                if pending_folders:
-                    target_folder = pending_folders[0].get("folderType") or "Recibidos"
+                target_docs: list = []
+                if pending_by_folder:
+                    target_folder = max(pending_by_folder, key=lambda f: len(pending_by_folder[f]))
+                    target_docs = pending_by_folder[target_folder]
 
                 # Comprobar si hay sincronización manual de Facture en curso
                 creds = self.service.get_credentials()
@@ -281,7 +308,9 @@ class FactureAutoDownloader:
                     try:
                         # Descargar un lote de hasta 30 documentos de la carpeta que tiene pendientes
                         res = loop.run_until_complete(
-                            self.service.batch_download_inbox_pdfs(max_docs=30, folder=target_folder)
+                            self.service.batch_download_inbox_pdfs(
+                                max_docs=30, folder=target_folder, only_docs=target_docs
+                            )
                         )
                         if not res.get("deferred"):
                             # Cuenta como fallo si Facture no abrió, o si ninguna factura del lote
@@ -294,6 +323,8 @@ class FactureAutoDownloader:
                                 "La descarga de facturas desde Facture.co está fallando",
                                 f"Detalle: {res.get('error') or (res.get('errors') or ['sin detalle'])[0]}",
                             )
+                        for missing in res.get("notFound") or []:
+                            self.not_found_until[(missing, target_folder)] = time.time() + NOT_FOUND_RETRY_HOURS * 3600
                         dl = res.get("downloaded", 0)
                         self.last_downloaded = dl
                         self.total_downloaded_session += dl
