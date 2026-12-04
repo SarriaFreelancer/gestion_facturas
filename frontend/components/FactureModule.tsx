@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { 
   Inbox, 
   RefreshCw, 
@@ -76,6 +76,7 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
   // Estados de Inspección Inteligente & Lectura de Facturas (IA)
   const [inspectingLoading, setInspectingLoading] = useState(false);
   const [inspectionData, setInspectionData] = useState<any | null>(null);
+  const [dianQueue, setDianQueue] = useState<any | null>(null);
   const [modalActiveTab, setModalActiveTab] = useState<'pdf' | 'analysis' | 'events'>('pdf');
 
   // Estados del Asistente de Fases de Automatización
@@ -132,6 +133,14 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
       setInspectingLoading(true);
       const res = await api.approveAiReading(docNum);
       notifySuccess('Lectura Aprobada', res.message || 'La lectura de la IA ha sido aprobada.');
+      if (res.dianEventsQueue) {
+        setDianQueue(res.dianEventsQueue);
+        if (res.dianEventsQueue.alreadyDone) {
+          notifyInfo('Eventos DIAN', 'Esta factura ya tenía los eventos DIAN registrados.');
+        } else if (res.dianEventsQueue.status === 'PENDIENTE' || res.dianEventsQueue.status === 'EN_PROCESO') {
+          notifyInfo('Eventos DIAN en cola', 'Acuse (030), Recibo (032) y Aceptación (033) se ejecutarán automáticamente en Facture.co en segundo plano.');
+        }
+      }
       
       // Actualizar de inmediato en el estado local de documentos
       setDocuments(prev => prev.map(d => {
@@ -157,6 +166,36 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
     }
   };
 
+  // Estado de la cola de eventos DIAN de la factura abierta
+  const refreshDianQueue = useCallback(async (docNum: string) => {
+    if (!docNum) return;
+    try {
+      const st = await api.getDianEventsStatus(docNum);
+      setDianQueue(st);
+    } catch (e) {
+      console.warn('No se pudo consultar la cola de eventos DIAN:', e);
+    }
+  }, []);
+
+  // Mientras los eventos estén en cola o en proceso, consultar su estado cada 10 s
+  useEffect(() => {
+    if (!workflowModalOpen || !targetDocNumber) return;
+    const st = dianQueue?.status;
+    if (st !== 'PENDIENTE' && st !== 'EN_PROCESO') return;
+    const timer = setInterval(() => refreshDianQueue(targetDocNumber), 10000);
+    return () => clearInterval(timer);
+  }, [workflowModalOpen, targetDocNumber, dianQueue?.status, refreshDianQueue]);
+
+  const handleRetryDianEvents = async (docNum: string) => {
+    try {
+      const st = await api.retryDianEvents(docNum);
+      setDianQueue(st);
+      notifyInfo('Eventos DIAN en cola', 'Se volverán a intentar en segundo plano.');
+    } catch (err: any) {
+      notifyError('Error al reintentar eventos', err.message);
+    }
+  };
+
   const openWorkflowForDoc = (doc: any, defaultTab: 'pdf' | 'analysis' | 'events' = 'pdf') => {
     const docNum = typeof doc === 'string' ? doc : doc.documentNumber;
     const docObj = typeof doc === 'object' ? doc : documents.find(d => d.documentNumber === docNum) || null;
@@ -164,6 +203,8 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
     setTargetDocNumber(docNum);
     setWorkflowResult(null);
     setInspectionData(null);
+    setDianQueue(null);
+    refreshDianQueue(docNum);
     setModalActiveTab(defaultTab);
     setWorkflowModalOpen(true);
     // Si se quiere ver el PDF y aún no está marcado como descargado, forzar descarga con Playwright en vivo
@@ -256,8 +297,14 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
         selectedDocObj?.dianStatus === 'ACEPTADO';
 
       let finalDianEventsStatus = eventsAlreadyDone ? 'COMPLETADO' : 'PENDIENTE';
+      const eventsQueued = dianQueue?.status === 'PENDIENTE' || dianQueue?.status === 'EN_PROCESO';
+      if (dianQueue?.status === 'COMPLETADO') {
+        finalDianEventsStatus = 'COMPLETADO';
+      } else if (eventsQueued) {
+        notifyInfo('Eventos DIAN en cola', 'Los eventos de esta factura ya se están ejecutando en segundo plano.');
+      }
 
-      if (!eventsAlreadyDone) {
+      if (!eventsAlreadyDone && dianQueue?.status !== 'COMPLETADO' && !eventsQueued) {
         notifyInfo('Asegurando Eventos DIAN', `Ejecutando acuse, recibido y aceptación en Facture.co para ${a.numeroFactura} antes de enviar a aprobación por el jefe...`);
         try {
           const wfRes = await api.processFactureWorkflow({
@@ -570,6 +617,11 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
                 <span className="text-[11px] font-extrabold text-slate-800 dark:text-zinc-200">
                   <span className="text-emerald-600 dark:text-emerald-400">{downloaderStatus.downloadedCount}</span> / {downloaderStatus.totalCount} PDFs ({downloaderStatus.pendingCount} pendientes)
                 </span>
+                {(downloaderStatus.dianEventsPending > 0 || downloaderStatus.dianEventsError > 0) && (
+                  <span className="text-[10px] font-bold text-slate-500 dark:text-zinc-400">
+                    Eventos DIAN: {downloaderStatus.dianEventsPending || 0} en cola{downloaderStatus.dianEventsError > 0 ? `, ${downloaderStatus.dianEventsError} con error` : ''}
+                  </span>
+                )}
               </div>
             </div>
           )}
@@ -1541,6 +1593,34 @@ export const FactureModule: React.FC<FactureModuleProps> = ({
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             <span>{inspectionData.aiReadingStatus === 'APROBADA' ? 'Lectura Aprobada' : 'Aprobar lectura'}</span>
                           </button>
+                          {dianQueue && dianQueue.status && dianQueue.status !== 'SIN_COLA' && (
+                            <div
+                              className={`px-3 py-2 rounded-xl text-[11px] font-extrabold border flex items-center gap-1.5 ${
+                                dianQueue.status === 'COMPLETADO'
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+                                  : dianQueue.status === 'ERROR'
+                                    ? 'bg-red-50 text-red-800 border-red-300 dark:bg-red-950/60 dark:text-red-300 dark:border-red-800'
+                                    : 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
+                              }`}
+                              title={dianQueue.lastError || 'Acuse (030), Recibo (032) y Aceptación (033) en Facture.co'}
+                            >
+                              <span>
+                                {dianQueue.status === 'COMPLETADO' && 'Eventos DIAN completados'}
+                                {dianQueue.status === 'PENDIENTE' && (dianQueue.attempts > 0 ? `Eventos DIAN: reintento ${dianQueue.attempts + 1} de ${dianQueue.maxAttempts}` : 'Eventos DIAN en cola')}
+                                {dianQueue.status === 'EN_PROCESO' && 'Ejecutando eventos DIAN...'}
+                                {dianQueue.status === 'ERROR' && 'Eventos DIAN con error'}
+                              </span>
+                              {dianQueue.status === 'ERROR' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRetryDianEvents(targetDocNumber)}
+                                  className="ml-1 px-2 py-0.5 rounded-md bg-red-600 hover:bg-red-500 text-white text-[10px] font-black cursor-pointer"
+                                >
+                                  Reintentar
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
 
