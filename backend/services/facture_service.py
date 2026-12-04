@@ -36,16 +36,43 @@ from backend.utils.storage_hierarchy import ensure_invoice_target_dir, find_invo
 
 LOGIN_URL = "https://plataforma.facture.co/plataforma/login"
 UPLOADS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "uploads", "invoices"))
-PLAYWRIGHT_CHROMIUM_ARGS = [
-    "--host-resolver-rules=MAP plataforma.facture.co 20.119.128.21, MAP api.facture.co 20.119.0.58",
-    "--ignore-certificate-errors",
-    "--disable-web-security",
-    "--allow-running-insecure-content",
-    "--disable-gpu",
-    "--no-sandbox",
-    "--disable-dev-shm-usage",
-    "--disable-blink-features=AutomationControlled"
-]
+LEGACY_FACTURE_HOST_RULES = "MAP plataforma.facture.co 20.119.128.21, MAP api.facture.co 20.119.0.58"
+
+
+def _build_chromium_args() -> List[str]:
+    """
+    Argumentos del navegador para entrar a Facture.co.
+
+    Antes se forzaban IPs fijas y se ignoraban los errores de certificado, lo que deja
+    entrar a un impostor en la red y deja de funcionar si Facture cambia de IP.
+    Ahora se usa el DNS normal y se valida el certificado. Opciones en .env:
+    - FACTURE_HOST_RULES: reglas de IP fijas (solo si el DNS de la red no resuelve facture.co).
+      Si no está definida y el DNS no resuelve, se usan las IPs anteriores como respaldo.
+    - FACTURE_IGNORE_CERT_ERRORS=1: ignorar certificados (solo si un proxy corporativo lo exige).
+    """
+    import socket
+    args: List[str] = []
+    host_rules = os.getenv("FACTURE_HOST_RULES", "").strip()
+    if not host_rules:
+        try:
+            socket.gethostbyname("plataforma.facture.co")
+        except OSError:
+            host_rules = LEGACY_FACTURE_HOST_RULES
+            print("[Facture] AVISO: el DNS no resuelve plataforma.facture.co; se usan las IPs fijas de respaldo.")
+    if host_rules:
+        args.append(f"--host-resolver-rules={host_rules}")
+    if os.getenv("FACTURE_IGNORE_CERT_ERRORS", "0").strip() == "1":
+        print("[Facture] AVISO: se están ignorando los errores de certificado (FACTURE_IGNORE_CERT_ERRORS=1).")
+        args.append("--ignore-certificate-errors")
+    return args + [
+        "--disable-gpu",
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--disable-blink-features=AutomationControlled",
+    ]
+
+
+PLAYWRIGHT_CHROMIUM_ARGS = _build_chromium_args()
 
 def ensure_extracted_pdf(file_path: str) -> None:
     """Si el archivo guardado es en realidad un ZIP de Facture con XML y PDF, extrae el PDF real."""
