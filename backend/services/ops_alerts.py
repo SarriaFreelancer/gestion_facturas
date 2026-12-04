@@ -57,10 +57,17 @@ def alert(key: str, subject: str, message: str) -> bool:
     """Envía el aviso si no se envió uno igual en las últimas horas."""
     now = time.time()
     with _lock:
-        if now - _last_sent.get(key, 0) < THROTTLE_SECONDS:
+        previous = _last_sent.get(key, 0)
+        if now - previous < THROTTLE_SECONDS:
             return False
         _last_sent[key] = now
-    return _send(subject, message)
+    sent = _send(subject, message)
+    if not sent:
+        # Si el correo no salió (SMTP caído), no silenciar los próximos avisos.
+        with _lock:
+            if _last_sent.get(key) == now:
+                _last_sent[key] = previous
+    return sent
 
 
 def record_result(key: str, ok: bool, subject: str, message: str) -> None:

@@ -21,6 +21,10 @@ py -m venv .venv
 .\.venv\Scripts\python.exe -m playwright install chromium
 Copy-Item .env.example .env   # y completar los valores
 
+# Solo en una instalación nueva: crear la base de datos con el esquema incluido.
+# (Las migraciones v6/v7 y la cola de eventos se aplican solas al arrancar el backend.)
+mysql -u root -p < GESTION_FACTURAS.sql
+
 cd frontend
 npm install
 npm run build
