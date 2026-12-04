@@ -13,8 +13,8 @@ async def inspect_pdf_download():
         await page.goto('https://plataforma.facture.co/plataforma/login', wait_until='domcontentloaded')
         await page.wait_for_timeout(3000)
 
-        await page.locator('input[formcontrolname="usernameField"], #mat-input-0').first.fill('TicsEnriko')
-        await page.locator('input[formcontrolname="passwordField"], #mat-input-1').first.fill('Septiembre2026*')
+        await page.locator('input[formcontrolname="usernameField"], #mat-input-0').first.fill(os.environ.get("FACTURE_USERNAME", ""))
+        await page.locator('input[formcontrolname="passwordField"], #mat-input-1').first.fill(os.environ.get("FACTURE_PASSWORD", ""))
         await page.locator('button:has-text("Iniciar sesión"), button[type="submit"]').first.click()
         await page.wait_for_timeout(4000)
 

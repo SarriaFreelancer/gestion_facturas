@@ -1,3 +1,4 @@
+import os
 import asyncio
 from playwright.async_api import async_playwright
 
@@ -12,9 +13,9 @@ async def inspect_after_nit():
         await page.wait_for_timeout(3000)
 
         user_input = page.locator('input[formcontrolname="usernameField"], #mat-input-0').first
-        await user_input.fill('TicsEnriko')
+        await user_input.fill(os.environ.get("FACTURE_USERNAME", ""))
         pass_input = page.locator('input[formcontrolname="passwordField"], #mat-input-1').first
-        await pass_input.fill('Septiembre2026*')
+        await pass_input.fill(os.environ.get("FACTURE_PASSWORD", ""))
 
         submit_btn = page.locator('button:has-text("Iniciar sesión"), button[type="submit"]').first
         await submit_btn.click()

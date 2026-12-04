@@ -475,6 +475,9 @@ def login(payload: LoginPayload, request: Request):
 
 @router.post("/auth/register")
 def register(payload: RegisterPayload, request: Request):
+    caller = getattr(request.state, "user", None) or {}
+    if caller.get("role") not in ("superadmin", "admin"):
+        raise HTTPException(status_code=403, detail="Solo un administrador puede registrar usuarios.")
     try:
         user = repo.register_user(payload.model_dump())
         token = create_access_token({

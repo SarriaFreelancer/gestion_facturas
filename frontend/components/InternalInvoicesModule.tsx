@@ -35,7 +35,7 @@ import {
   Send,
   AlertTriangle
 } from 'lucide-react';
-import { api, API_BASE_URL } from '../lib/api';
+import { api, API_BASE_URL, withAuthToken } from '../lib/api';
 import { notifySuccess, notifyError, notifyWarning, notifyInfo } from '../lib/alerts';
 import { InternalInvoice, InternalInvoiceItem, User } from '../app/types';
 import { SupplierInvoiceUploadModal } from './SupplierInvoiceUploadModal';
@@ -688,7 +688,7 @@ export const InternalInvoicesModule: React.FC<InternalInvoicesModuleProps> = ({
 
               <div className="flex items-center gap-2">
                 <a
-                  href={`${API_BASE_URL}/internal-invoices/pdf/${encodeURIComponent(selectedInvoice.documentNumber)}`}
+                  href={withAuthToken(`${API_BASE_URL}/internal-invoices/pdf/${encodeURIComponent(selectedInvoice.documentNumber)}`)}
                   target="_blank"
                   rel="noreferrer"
                   className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-slate-50 text-slate-700 dark:text-zinc-200 font-bold text-xs flex items-center gap-1.5 transition-all"
@@ -713,7 +713,7 @@ export const InternalInvoicesModule: React.FC<InternalInvoicesModuleProps> = ({
               <div className="lg:col-span-7 bg-slate-100 dark:bg-zinc-950 p-2 sm:p-4 flex flex-col h-[380px] sm:h-[480px] lg:h-full border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-zinc-800 flex-shrink-0 justify-center items-center">
                 {selectedInvoice.pdfPath ? (
                   <iframe
-                    src={`${API_BASE_URL}/internal-invoices/pdf/${encodeURIComponent(selectedInvoice.documentNumber)}`}
+                    src={withAuthToken(`${API_BASE_URL}/internal-invoices/pdf/${encodeURIComponent(selectedInvoice.documentNumber)}`)}
                     className="w-full h-full rounded-2xl border border-slate-200 dark:border-zinc-800 shadow-inner bg-white"
                     title="Visor PDF Factura"
                   />

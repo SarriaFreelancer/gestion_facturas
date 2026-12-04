@@ -27,6 +27,44 @@ app = FastAPI(
     description="Backend FastAPI Service-Repository Pattern con persistencia en MySQL"
 )
 
+from fastapi import Request
+from fastapi.responses import JSONResponse
+from backend.utils.security import decode_access_token
+
+# Rutas que se pueden usar sin sesión iniciada.
+PUBLIC_API_PATHS = {
+    "/api/auth/login",
+    "/api/auth/verify",
+    "/api/auth/logout",
+}
+
+@app.middleware("http")
+async def require_authentication(request: Request, call_next):
+    """
+    Exige un token JWT válido en todas las rutas /api/* y /uploads/*,
+    excepto las de inicio de sesión. El token se acepta en la cabecera
+    'Authorization: Bearer <token>' o, para enlaces directos a PDF/Excel
+    (iframes, pestañas nuevas), en el parámetro de consulta '?token='.
+    """
+    path = request.url.path.rstrip("/") or "/"
+    protected = path.startswith("/api/") or path.startswith("/uploads/")
+    if request.method == "OPTIONS" or not protected or path in PUBLIC_API_PATHS:
+        return await call_next(request)
+
+    token = None
+    auth_hdr = request.headers.get("Authorization", "")
+    if auth_hdr.startswith("Bearer "):
+        token = auth_hdr[len("Bearer "):].strip()
+    if not token:
+        token = request.query_params.get("token")
+
+    payload = decode_access_token(token) if token else None
+    if not payload or not payload.get("sub"):
+        return JSONResponse(status_code=401, content={"detail": "Sesión requerida o expirada. Inicia sesión nuevamente."})
+
+    request.state.user = payload
+    return await call_next(request)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

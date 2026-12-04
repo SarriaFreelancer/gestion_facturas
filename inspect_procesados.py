@@ -1,3 +1,4 @@
+import os
 import asyncio
 from playwright.async_api import async_playwright
 
@@ -24,8 +25,8 @@ async def inspect_procesados():
             await page.goto("https://plataforma.facture.co/plataforma/login", wait_until="domcontentloaded", timeout=45000)
             user_input = page.locator('input[formcontrolname="usernameField"], input[placeholder*="Usuario"], #mat-input-0').first
             await user_input.wait_for(state="visible", timeout=20000)
-            await user_input.fill("TicsEnriko")
-            await page.locator('input[formcontrolname="passwordField"], #mat-input-1').first.fill("Septiembre2026*")
+            await user_input.fill(os.environ.get("FACTURE_USERNAME", ""))
+            await page.locator('input[formcontrolname="passwordField"], #mat-input-1').first.fill(os.environ.get("FACTURE_PASSWORD", ""))
             await page.locator('button[type="submit"]').click()
             await page.wait_for_timeout(3500)
 

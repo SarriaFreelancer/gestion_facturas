@@ -8,7 +8,7 @@ from backend.config.settings import JWT_SECRET, JWT_ALGORITHM
 def hash_password(password: str) -> str:
     """Hashea una contraseña utilizando bcrypt con salt seguro."""
     if not password:
-        password = "123"
+        raise ValueError("La contraseña no puede estar vacía.")
     salt = bcrypt.gensalt(rounds=12)
     return bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
 

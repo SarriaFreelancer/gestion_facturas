@@ -2,6 +2,7 @@ import sys
 import asyncio
 import concurrent.futures
 import os
+import re
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -46,9 +47,9 @@ class CredentialsPayload(BaseModel):
     password: str
     nit: str
     companyName: Optional[str] = "ALIMENTOS ENRIKO S.A.S"
-    responsibleName: Optional[str] = "DAVID"
-    responsibleLastName: Optional[str] = "SARRIA"
-    responsibleIdNumber: Optional[str] = "1144078413"
+    responsibleName: Optional[str] = ""
+    responsibleLastName: Optional[str] = ""
+    responsibleIdNumber: Optional[str] = ""
     autoSync: Optional[int] = 0
 
 class ImportPayload(BaseModel):
