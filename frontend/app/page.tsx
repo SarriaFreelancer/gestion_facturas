@@ -30,7 +30,8 @@ import {
   notifyInfo, 
   confirmDelete, 
   confirmAction,
-  EnrikoToast 
+  EnrikoToast,
+  EnrikoAlert
 } from '../lib/alerts';
 import { 
   Invoice, 
@@ -642,8 +643,17 @@ export default function Home() {
   // Funciones de Usuarios del Sistema
   const handleSaveUser = async (userData: Partial<User>) => {
     try {
-      await api.saveUser(userData);
-      notifySuccess('Usuario Guardado', 'El usuario y sus permisos se configuraron correctamente.');
+      const saved = await api.saveUser(userData);
+      if (saved?.temporaryPassword) {
+        await EnrikoAlert.fire({
+          icon: 'info',
+          title: 'Usuario creado',
+          html: `Contraseña temporal de <b>${String(userData.username || 'el usuario').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}</b>:<br/><code style="font-size:15px">${saved.temporaryPassword}</code><br/><br/>Cópiala y entrégala al usuario; no se volverá a mostrar.`,
+          confirmButtonText: 'Ya la copié'
+        });
+      } else {
+        notifySuccess('Usuario Guardado', 'El usuario y sus permisos se configuraron correctamente.');
+      }
       await loadData();
     } catch (err: any) {
       notifyError('Error al guardar usuario', err.message);
