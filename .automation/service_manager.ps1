@@ -110,22 +110,36 @@ try {
 
                     # Si cambió el código del frontend, recompilarlo: "next start" sirve la
                     # compilación de .next, y sin recompilar seguiría mostrando la versión anterior.
+                    # Si la compilación falla se restaura la anterior y el frontend no se reinicia.
+                    $restartFrontend = $true
                     if ($changedFiles -match "^frontend/") {
                         Write-Log "Detectados cambios en el frontend. Recompilando (npm run build)..."
+                        $buildDir  = Join-Path $FrontendDir ".next"
+                        $backupDir = Join-Path $FrontendDir ".next_prev"
+                        if (Test-Path $backupDir) { Remove-Item $backupDir -Recurse -Force -ErrorAction SilentlyContinue }
+                        if (Test-Path $buildDir) { Copy-Item $buildDir $backupDir -Recurse -Force }
                         Push-Location $FrontendDir
                         & $NpmCmd run build 2>&1 | Out-File -FilePath (Join-Path $LogDir "npm_build.log") -Encoding UTF8
                         $buildExit = $LASTEXITCODE
                         Pop-Location
                         if ($buildExit -eq 0) {
                             Write-Log "Frontend recompilado correctamente."
+                            if (Test-Path $backupDir) { Remove-Item $backupDir -Recurse -Force -ErrorAction SilentlyContinue }
                         } else {
-                            Write-Log "AVISO: Falló la compilación del frontend (ver npm_build.log)."
+                            Write-Log "AVISO: Falló la compilación del frontend (ver npm_build.log). Se restaura la compilación anterior y el frontend sigue con ella."
+                            if (Test-Path $backupDir) {
+                                if (Test-Path $buildDir) { Remove-Item $buildDir -Recurse -Force -ErrorAction SilentlyContinue }
+                                Rename-Item $backupDir ".next"
+                            }
+                            $restartFrontend = $false
                         }
                     }
 
                     # Reiniciar servicios para cargar los nuevos cambios
                     Stop-PortProcess -Port 8000 -ServiceName "Backend FastAPI"
-                    Stop-PortProcess -Port 3000 -ServiceName "Frontend Next.js"
+                    if ($restartFrontend) {
+                        Stop-PortProcess -Port 3000 -ServiceName "Frontend Next.js"
+                    }
                 } else {
                     Write-Log "Aviso: No se pudo hacer pull --ff-only automáticamente. Se mantiene la versión actual para proteger la estabilidad."
                 }
