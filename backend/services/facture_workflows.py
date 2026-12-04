@@ -973,11 +973,17 @@ class FactureWorkflowMixin:
             return dest_pdf_path
         return None
 
-    async def batch_download_inbox_pdfs(self, max_docs: int = 50, folder: str = "Recibidos") -> Dict[str, Any]:
+    async def batch_download_inbox_pdfs(
+        self, max_docs: int = 50, folder: str = "Recibidos", only_docs: Optional[List[str]] = None
+    ) -> Dict[str, Any]:
         """
         Descarga masiva de PDFs de Facture.co con Playwright:
         Ingresa a cada factura pendiente en la bandeja de Facture, pulsa el botón de descarga y almacena el PDF en local.
+        Con only_docs solo abre esas facturas y deja de pasar páginas en cuanto las ha visto todas;
+        las que no aparezcan se devuelven en "notFound".
         """
+        targets = {str(d).strip() for d in (only_docs or []) if str(d).strip()} or None
+        seen_targets = set()
         creds = self.get_credentials()
         username = creds.get("username") or FACTURE_USERNAME
         password = creds.get("password") or FACTURE_PASSWORD
@@ -1055,6 +1061,10 @@ class FactureWorkflowMixin:
                         doc_num = (await cells[3].inner_text()).strip()
                         if not doc_num or doc_num.lower() == 'flag' or doc_num.startswith('mat-'):
                             continue
+                        if targets is not None:
+                            if doc_num not in targets:
+                                continue
+                            seen_targets.add(doc_num)
 
                         clean_fname = f"Factura_{doc_num.replace(' ', '_').replace('/', '_')}.pdf"
                         dest_pdf_path = os.path.join(UPLOADS_DIR, clean_fname)
@@ -1139,6 +1149,10 @@ class FactureWorkflowMixin:
                                     await page.go_back()
                                     await page.wait_for_timeout(2500)
 
+                    # Ya se vieron todas las facturas buscadas: no recorrer el resto de páginas.
+                    if targets is not None and targets <= seen_targets:
+                        break
+
                     # Intentar avanzar a la siguiente página si aún faltan
                     if downloaded_count < max_docs:
                         next_page_btn = page.locator('button.mat-mdc-paginator-navigation-next, button[aria-label="Next page"], button[aria-label="Página siguiente"], button.mat-paginator-navigation-next').first
@@ -1179,5 +1193,10 @@ class FactureWorkflowMixin:
             "success": True,
             "downloaded": downloaded_count,
             "skipped": skipped_count,
-            "errors": errors[:5]
+            "errors": errors[:5],
+            # Solo se informa "no encontrada" si se recorrió la bandeja entera (sin cortar por el
+            # límite del lote ni por ceder el turno al usuario).
+            "notFound": sorted(targets - seen_targets)
+            if targets is not None and downloaded_count < max_docs and not has_active_user_playwright_op()
+            else [],
         }

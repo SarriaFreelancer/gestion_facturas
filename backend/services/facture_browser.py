@@ -4,7 +4,18 @@ from backend.services.facture_common import _build_chromium_args  # noqa: F401
 
 
 class FactureBrowserMixin:
-    async def live_sync_inbox(self) -> Dict[str, Any]:
+    async def live_sync_inbox(self, max_pages_per_folder: Optional[int] = None) -> Dict[str, Any]:
+        """
+        Trae la bandeja de Facture.co a la BD.
+        max_pages_per_folder=None recorre todas las páginas (sincronización completa).
+        Con un número (p. ej. 3) solo lee las primeras páginas de cada carpeta, donde Facture
+        muestra lo más reciente: es la sincronización rápida que corre cada pocos minutos.
+        """
+        quick = bool(max_pages_per_folder)
+
+        def _pages(full_limit: int) -> int:
+            return min(full_limit, max_pages_per_folder) if quick else full_limit
+
         creds = self.get_credentials()
         if creds.get("isSyncing") == 1:
             return {
@@ -144,7 +155,7 @@ class FactureBrowserMixin:
                     recibidos_contado_count = int(cont_match.group(1))
 
                 # --- 1. RECIBIDOS (CRÉDITO) - Pestaña RECIBIDOS ---
-                docs_recibidos_cred = await scrape_all_table_pages("Recibidos", max_pages=50)
+                docs_recibidos_cred = await scrape_all_table_pages("Recibidos", max_pages=_pages(50))
                 synced_docs.extend(docs_recibidos_cred)
 
                 # --- 2. RECIBIDOS (CRÉDITO) - Pestaña PROCESADOS ---
@@ -153,7 +164,7 @@ class FactureBrowserMixin:
                     try:
                         await proc_tab.click()
                         await page.wait_for_timeout(2500)
-                        docs_proc_cred = await scrape_all_table_pages("Procesados", max_pages=20)
+                        docs_proc_cred = await scrape_all_table_pages("Procesados", max_pages=_pages(20))
                         synced_docs.extend(docs_proc_cred)
                         procesados_credito_count = len(docs_proc_cred)
                     except Exception:
@@ -171,7 +182,7 @@ class FactureBrowserMixin:
                         if await rec_tab_cont.count() > 0:
                             await rec_tab_cont.click()
                             await page.wait_for_timeout(2000)
-                        docs_contado_rec = await scrape_all_table_pages("Recibidos (contado)", max_pages=30)
+                        docs_contado_rec = await scrape_all_table_pages("Recibidos (contado)", max_pages=_pages(30))
                         synced_docs.extend(docs_contado_rec)
                         if len(docs_contado_rec) > 0 and recibidos_contado_count == 0:
                             recibidos_contado_count = len(docs_contado_rec)
@@ -181,7 +192,7 @@ class FactureBrowserMixin:
                         if await proc_tab_cont.count() > 0:
                             await proc_tab_cont.click()
                             await page.wait_for_timeout(2500)
-                            docs_contado_proc = await scrape_all_table_pages("Procesados (contado)", max_pages=20)
+                            docs_contado_proc = await scrape_all_table_pages("Procesados (contado)", max_pages=_pages(20))
                             synced_docs.extend(docs_contado_proc)
                             procesados_contado_count = len(docs_contado_proc)
                     except Exception:
@@ -192,24 +203,28 @@ class FactureBrowserMixin:
             # Guardar en base de datos
             with self.repo.get_connection() as conn:
                 with conn.cursor() as cur:
-                    cur.execute("""
-                        UPDATE facture_credentials
-                        SET recibidosCount = %s, 
-                            contadoCount = %s, 
-                            recibidosCreditoCount = %s,
-                            procesadosCreditoCount = %s,
-                            recibidosContadoCount = %s,
-                            procesadosContadoCount = %s,
-                            lastSyncAt = NOW()
-                        WHERE id = 'default'
-                    """, (
-                        recibidos_credito_count or len(docs_recibidos_cred),
-                        recibidos_contado_count,
-                        recibidos_credito_count or len(docs_recibidos_cred),
-                        procesados_credito_count,
-                        recibidos_contado_count,
-                        procesados_contado_count
-                    ))
+                    if quick:
+                        # La rápida no recorre todas las páginas: no tocar los conteos totales.
+                        cur.execute("UPDATE facture_credentials SET lastSyncAt = NOW() WHERE id = 'default'")
+                    else:
+                        cur.execute("""
+                            UPDATE facture_credentials
+                            SET recibidosCount = %s, 
+                                contadoCount = %s, 
+                                recibidosCreditoCount = %s,
+                                procesadosCreditoCount = %s,
+                                recibidosContadoCount = %s,
+                                procesadosContadoCount = %s,
+                                lastSyncAt = NOW()
+                            WHERE id = 'default'
+                        """, (
+                            recibidos_credito_count or len(docs_recibidos_cred),
+                            recibidos_contado_count,
+                            recibidos_credito_count or len(docs_recibidos_cred),
+                            procesados_credito_count,
+                            recibidos_contado_count,
+                            procesados_contado_count
+                        ))
 
                     for doc in synced_docs:
                         cur.execute("""
@@ -235,7 +250,7 @@ class FactureBrowserMixin:
             self.add_audit_log(
                 action_type="INBOX_SYNC",
                 status="SUCCESS",
-                message=f"Sincronización multi-página completada: {len(synced_docs)} documentos obtenidos en Recibidos (Crédito), Recibidos (contado) y Procesados (contado)."
+                message=f"Sincronización {'rápida (primeras páginas)' if quick else 'completa'} completada: {len(synced_docs)} documentos obtenidos en Recibidos (Crédito), Recibidos (contado) y Procesados (contado)."
             )
 
             return {
