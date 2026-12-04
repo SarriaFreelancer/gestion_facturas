@@ -1,3 +1,4 @@
+import secrets
 import json
 import time
 from typing import List, Dict, Any, Optional
@@ -38,6 +39,10 @@ class UserRepositoryMixin(BaseRepository):
         user_id = data.get("id") or f"usr-{int(time.time() * 1000)}"
         plain_pwd = data.get("password")
         hashed_pwd = hash_password(plain_pwd) if plain_pwd else None
+        # Contraseña temporal aleatoria para usuarios nuevos creados sin contraseña
+        # (antes quedaban con "123456"). save_user la deja en data["_temporaryPassword"].
+        temp_pwd = secrets.token_urlsafe(9)
+        data["_temporaryPassword"] = None
         
         auth_areas = data.get("authorizedAreas") or []
         if isinstance(auth_areas, (list, dict)):
@@ -49,6 +54,8 @@ class UserRepositoryMixin(BaseRepository):
 
         with self.get_connection() as conn:
             with conn.cursor() as cursor:
+                cursor.execute("SELECT id FROM users WHERE id = %s", (user_id,))
+                is_new_user = cursor.fetchone() is None
                 if hashed_pwd:
                     sql = """
                         INSERT INTO users (id, username, name, email, password, role, area, supplierNit, supplierId, phone, status, authorizedAreas)
@@ -101,7 +108,7 @@ class UserRepositoryMixin(BaseRepository):
                         data.get("username", "").strip(),
                         data.get("name", "").strip(),
                         data.get("email", "").strip(),
-                        hash_password("123456"),
+                        hash_password(temp_pwd),
                         data.get("role", "admin"),
                         data.get("area", "General"),
                         data.get("supplierNit"),
@@ -110,6 +117,8 @@ class UserRepositoryMixin(BaseRepository):
                         data.get("status", "Activo"),
                         auth_areas_str
                     ))
+                    if is_new_user:
+                        data["_temporaryPassword"] = temp_pwd
                 return user_id
 
     def delete_user(self, user_id: str) -> bool:

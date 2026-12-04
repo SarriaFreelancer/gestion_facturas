@@ -403,8 +403,12 @@ def get_users():
 @router.post("/users")
 def save_user(payload: UserPayload):
     try:
-        user_id = repo.save_user(payload.model_dump())
-        return {"success": True, "id": user_id}
+        data = payload.model_dump()
+        user_id = repo.save_user(data)
+        res = {"success": True, "id": user_id}
+        if data.get("_temporaryPassword"):
+            res["temporaryPassword"] = data["_temporaryPassword"]
+        return res
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

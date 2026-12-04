@@ -1,7 +1,7 @@
 import os
 import time
 import shutil
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
@@ -53,18 +53,35 @@ class ImportInternalPayload(BaseModel):
 class InternalEventPayload(BaseModel):
     eventType: str
 
+def _supplier_nit_of(request: Request) -> Optional[str]:
+    """NIT del proveedor que hace la petición, o None si no es un proveedor."""
+    user = getattr(request.state, "user", None) or {}
+    if (user.get("role") or "").lower() != "supplier":
+        return None
+    return (user.get("supplierNit") or "").strip() or "__sin_nit__"
+
+def _nit_matches(invoice: dict, supplier_nit: str) -> bool:
+    inv_nit = str(invoice.get("issuerNit") or "").replace(".", "").split("-")[0].strip()
+    own = supplier_nit.replace(".", "").split("-")[0].strip()
+    return bool(inv_nit) and inv_nit == own
+
 @router.get("")
-def get_internal_invoices(folder: Optional[str] = "Todos", search: Optional[str] = None, supplier_nit: Optional[str] = None, limit: Optional[int] = 1000):
+def get_internal_invoices(request: Request, folder: Optional[str] = "Todos", search: Optional[str] = None, supplier_nit: Optional[str] = None, limit: Optional[int] = 1000):
+    # Un proveedor solo ve sus propias facturas, sin importar el filtro que envíe.
+    own_nit = _supplier_nit_of(request)
+    if own_nit:
+        supplier_nit = own_nit
     try:
         return repo.fetch_internal_invoices(folder_type=folder, search=search, supplier_nit=supplier_nit, limit=limit or 1000)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/{invoice_id}")
-def get_single_internal_invoice(invoice_id: str):
+def get_single_internal_invoice(invoice_id: str, request: Request):
     try:
         inv = repo.fetch_internal_invoice_by_id(invoice_id)
-        if not inv:
+        own_nit = _supplier_nit_of(request)
+        if not inv or (own_nit and not _nit_matches(inv, own_nit)):
             raise HTTPException(status_code=404, detail="Factura interna no encontrada")
         return inv
     except HTTPException:
@@ -177,8 +194,18 @@ def delete_internal_invoice(invoice_id: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/pdf/{document_number}")
-def get_internal_pdf(document_number: str):
+def get_internal_pdf(document_number: str, request: Request):
     clean_doc = os.path.basename(document_number.strip())
+
+    # Un proveedor solo puede abrir el PDF de sus propias facturas.
+    own_nit = _supplier_nit_of(request)
+    if own_nit:
+        try:
+            own_inv = repo.fetch_internal_invoice_by_id(clean_doc)
+        except Exception:
+            own_inv = None
+        if not own_inv or not _nit_matches(own_inv, own_nit):
+            raise HTTPException(status_code=404, detail="Archivo PDF no encontrado.")
     
     # 1. Buscar en BD primero por ID o por documentNumber para obtener el pdfPath exacto
     target_path = None
