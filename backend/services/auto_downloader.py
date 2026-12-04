@@ -11,6 +11,7 @@ from backend.services.facture_service import (
     has_active_user_playwright_op,
 )
 from backend.services import dian_event_queue
+from backend.services import ops_alerts
 
 # Cada cuántos minutos se sincroniza la bandeja de Facture.co para traer facturas nuevas.
 SYNC_INTERVAL_MINUTES = max(5, int(os.getenv("FACTURE_SYNC_MINUTES", "15") or 15))
@@ -96,6 +97,7 @@ class FactureAutoDownloader:
             missing = [code for code in dian_event_queue.EVENT_CODES if events[code] != "EJECUTADO"]
             if res.get("success") and not missing:
                 dian_event_queue.mark_done(doc_num, events)
+                ops_alerts.record_result("facture-event-buttons", True, "", "")
                 self.service.mark_dian_events_completed(doc_num)
                 self.service.add_audit_log(
                     action_type="DIAN_QUEUE_DONE",
@@ -110,6 +112,20 @@ class FactureAutoDownloader:
                 else:
                     err = res.get("error") or "Error desconocido ejecutando los eventos."
                 new_status = dian_event_queue.mark_failed(doc_num, err, events)
+                if new_status == dian_event_queue.STATUS_ERROR:
+                    ops_alerts.alert(
+                        f"dian-error-{doc_num}",
+                        f"No se pudieron completar los eventos DIAN de la factura {doc_num}",
+                        f"Se intentó {dian_event_queue.MAX_ATTEMPTS} veces. Último error: {err} "
+                        "Revisa la factura en Facture.co y usa 'Reintentar' en la app.",
+                    )
+                if res.get("success") and new_events and "EJECUTADO" not in new_events.values():
+                    ops_alerts.record_result(
+                        "facture-event-buttons", False,
+                        "Facture.co no muestra los botones de eventos",
+                        "El robot abrió facturas pero no encontró los botones de Acuse, Recibo ni Aceptación. "
+                        "Es posible que Facture haya cambiado su pantalla.",
+                    )
                 self.service.add_audit_log(
                     action_type="DIAN_QUEUE_ERROR",
                     status="ERROR" if new_status == dian_event_queue.STATUS_ERROR else "WARNING",
@@ -126,10 +142,14 @@ class FactureAutoDownloader:
         if has_active_user_playwright_op() or not PLAYWRIGHT_SESSION_LOCK.acquire(blocking=False):
             return
         self.last_status = "Sincronizando bandeja de Facture.co para traer facturas nuevas..."
+        ok, detail = False, ""
         try:
-            self._run_async(self.service.live_sync_inbox)
+            res = self._run_async(self.service.live_sync_inbox) or {}
+            ok = bool(res.get("success", True)) or bool(res.get("alreadyRunning"))
+            detail = str(res.get("error") or res.get("message") or "")
             self.last_sync_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         except Exception as e:
+            detail = str(e)
             print(f"[AutoDownloader] Error sincronizando bandeja: {e}")
         finally:
             self.last_sync_ts = time.time()
@@ -137,6 +157,11 @@ class FactureAutoDownloader:
                 PLAYWRIGHT_SESSION_LOCK.release()
             except RuntimeError:
                 pass
+        ops_alerts.record_result(
+            "facture-sync", ok,
+            "La sincronización con Facture.co está fallando",
+            f"No se pudieron traer facturas nuevas de Facture.co. Detalle: {detail or 'sin detalle'}",
+        )
 
     def get_status(self) -> Dict[str, Any]:
         with self.service.repo.get_connection() as conn:
@@ -258,6 +283,12 @@ class FactureAutoDownloader:
                         res = loop.run_until_complete(
                             self.service.batch_download_inbox_pdfs(max_docs=30, folder=target_folder)
                         )
+                        if not res.get("deferred"):
+                            ops_alerts.record_result(
+                                "facture-download", bool(res.get("success")),
+                                "La descarga de facturas desde Facture.co está fallando",
+                                f"Detalle: {res.get('error') or (res.get('errors') or ['sin detalle'])[0]}",
+                            )
                         dl = res.get("downloaded", 0)
                         self.last_downloaded = dl
                         self.total_downloaded_session += dl
