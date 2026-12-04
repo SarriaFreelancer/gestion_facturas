@@ -1,0 +1,15 @@
+# Dependencias del backend (Python 3.13). Instalar con:
+#   .venv\Scripts\python.exe -m pip install -r requirements.txt
+#   .venv\Scripts\python.exe -m playwright install chromium
+fastapi
+uvicorn[standard]
+python-multipart
+pymysql
+dbutils
+python-dotenv
+bcrypt
+pyjwt
+playwright
+pypdf
+google-genai
+openpyxl
