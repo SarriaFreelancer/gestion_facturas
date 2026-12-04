@@ -284,8 +284,13 @@ class FactureAutoDownloader:
                             self.service.batch_download_inbox_pdfs(max_docs=30, folder=target_folder)
                         )
                         if not res.get("deferred"):
+                            # Cuenta como fallo si Facture no abrió, o si ninguna factura del lote
+                            # se pudo descargar aunque la sesión sí abrió.
+                            download_ok = bool(res.get("success")) and not (
+                                res.get("errors") and not res.get("downloaded")
+                            )
                             ops_alerts.record_result(
-                                "facture-download", bool(res.get("success")),
+                                "facture-download", download_ok,
                                 "La descarga de facturas desde Facture.co está fallando",
                                 f"Detalle: {res.get('error') or (res.get('errors') or ['sin detalle'])[0]}",
                             )
