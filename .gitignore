@@ -39,3 +39,7 @@ Thumbs.db
 scratch/
 uploads/invoices/*.pdf
 uploads/Internal_*.pdf
+
+# Facturas descargadas en tiempo de ejecución (se vuelven a descargar al iniciar)
+uploads/*
+!uploads/invoices/
